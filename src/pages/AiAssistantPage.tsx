@@ -21,6 +21,7 @@ export function AiAssistantPage() {
     monthExpenses,
     recurringBills,
     categorySpend,
+    currentMonthIso,
   } = useFinance();
 
   const [input, setInput] = useState('');
@@ -95,8 +96,8 @@ export function AiAssistantPage() {
     void sendMessage(input);
   };
 
-  const handleApproveSuggested = (msgId: string, tx: SuggestedTransaction) => {
-    addTransaction({
+  const handleApproveSuggested = async (msgId: string, tx: SuggestedTransaction) => {
+    await addTransaction({
       type: tx.type,
       amount: tx.amount,
       category: tx.category,
@@ -106,22 +107,23 @@ export function AiAssistantPage() {
     setChatMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, approved: true } : m)));
   };
 
+  const currentMonthName = useMemo(() => {
+    const [year, month] = currentMonthIso.split('-').map(Number);
+    return new Date(year || new Date().getFullYear(), (month || 1) - 1, 1).toLocaleString('en-IN', {
+      month: 'long',
+    });
+  }, [currentMonthIso]);
+
   // Dynamic right-sidebar signals from live ledger
   const foodSpend = categorySpend['Food & Dining'] ?? 0;
   const activeBills = recurringBills.filter((b) => b.status === 'active');
   const activeBillTotal = activeBills.reduce((s, b) => s + b.amount, 0);
   const upcomingBillTotal = activeBills
-    .filter((b) => b.nextDueDate.startsWith('2026-12'))
+    .filter((b) => b.nextDueDate.startsWith(currentMonthIso))
     .reduce((s, b) => s + b.amount, 0);
-  const forecastedDecemberSpend = monthExpenses + upcomingBillTotal;
-  const overlappingBill = activeBills.find((b) => b.overlapNote);
+  const forecastedSpend = monthExpenses + upcomingBillTotal;
 
-  const weeklyAvgFood = 1600;
-  const spikePct = useMemo(() => {
-    const recentFood = Math.round(foodSpend / 3);
-    if (recentFood <= weeklyAvgFood) return 0;
-    return Math.round(((recentFood - weeklyAvgFood) / weeklyAvgFood) * 100);
-  }, [foodSpend]);
+  const foodSharePct = monthExpenses > 0 ? Math.round((foodSpend / monthExpenses) * 100) : 0;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
@@ -246,7 +248,7 @@ export function AiAssistantPage() {
                     <button
                       type="button"
                       disabled={msg.approved}
-                      onClick={() => handleApproveSuggested(msg.id, msg.suggestedTransaction!)}
+                      onClick={() => void handleApproveSuggested(msg.id, msg.suggestedTransaction!)}
                       className="w-full py-2 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
                     >
                       {msg.approved ? 'Saved to Ledger' : 'Approve Entry'}
@@ -300,12 +302,13 @@ export function AiAssistantPage() {
               Unusual Spending
             </h2>
             <span className="px-2 py-0.5 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-label text-[12px] font-medium tabular-nums">
-              {spikePct > 0 ? `+${spikePct}% Pace` : 'Steady'}
+              {foodSpend === 0 ? 'No data' : foodSharePct > 35 ? `${foodSharePct}% share` : 'Steady'}
             </span>
           </div>
           <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Food &amp; Dining spending totals {formatINR(foodSpend)} so far in December across your logged meals and
-            groceries.
+            {foodSpend === 0
+              ? `No Food & Dining expenses logged in ${currentMonthName} yet.`
+              : `Food & Dining totals ${formatINR(foodSpend)} (${foodSharePct}% of ${currentMonthName} spend).`}
           </p>
         </article>
 
@@ -313,15 +316,17 @@ export function AiAssistantPage() {
         <article className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-5 flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-title text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-              December Forecast
+              {currentMonthName} Forecast
             </h2>
             <Icon name="trending_up" className="text-[18px] text-light-primary dark:text-dark-primary" />
           </div>
           <p className="font-headline text-[22px] text-light-on-surface dark:text-dark-on-surface tabular-nums">
-            {formatINR(forecastedDecemberSpend)} est. spend
+            {formatINR(forecastedSpend)} est. spend
           </p>
           <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Includes current December expenses plus {formatINR(upcomingBillTotal)} in remaining scheduled December bills.
+            {forecastedSpend === 0
+              ? `Add expenses or scheduled bills to forecast your ${currentMonthName} spend.`
+              : `Includes current ${currentMonthName} expenses plus ${formatINR(upcomingBillTotal)} in remaining scheduled bills.`}
           </p>
         </article>
 
@@ -332,16 +337,14 @@ export function AiAssistantPage() {
               Subscription Analysis
             </h2>
             <p className="font-label text-[12px] font-medium text-light-secondary dark:text-dark-secondary">
-              {overlappingBill
-                ? overlappingBill.overlapNote
+              {activeBills.length === 0
+                ? 'No active plans yet'
                 : `${activeBills.length} active plans · ${formatINR(activeBillTotal)}/mo`}
             </p>
           </div>
           <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {overlappingBill
-              ? `Pausing ${overlappingBill.name} (${formatINR(overlappingBill.amount)}/mo) saves ${formatINR(
-                  overlappingBill.amount * 12
-                )} per year.`
+            {activeBills.length === 0
+              ? 'Add recurring bills or subscriptions to track monthly and annual commitments.'
               : `Your active recurring bills total ${formatINR(activeBillTotal)} monthly (${formatINR(
                   activeBillTotal * 12
                 )}/yr).`}

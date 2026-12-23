@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { useFinance } from '../context/FinanceContext';
-import { ALL_CATEGORIES, APP_TODAY, formatINR, formatShortDate, formatSignedINR } from '../lib/format';
+import { ALL_CATEGORIES, EXPENSE_CATEGORIES, formatINR, formatShortDate, formatSignedINR } from '../lib/format';
 import type { CategoryName, TransactionType } from '../types/finance';
 
 export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets?: boolean }) {
   const {
     mode,
+    todayIso,
     transactions,
     budgets,
     categorySpend,
@@ -29,43 +30,50 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<CategoryName>('Food & Dining');
   const [merchant, setMerchant] = useState('');
-  const [date, setDate] = useState(APP_TODAY);
+  const [date, setDate] = useState(todayIso);
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
-  // Budget editing state
+  // Budget add/edit state
+  const [showBudgetForm, setShowBudgetForm] = useState(false);
+  const [newBudgetCat, setNewBudgetCat] = useState<CategoryName>('Food & Dining');
+  const [newBudgetLimit, setNewBudgetLimit] = useState('');
   const [editingCategory, setEditingCategory] = useState<CategoryName | null>(null);
   const [editLimitVal, setEditLimitVal] = useState('');
-  const [suggestionApplied, setSuggestionApplied] = useState(false);
 
   // Filter state
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const numeric = Number(amount);
     if (!numeric || numeric <= 0 || !merchant.trim()) return;
-    addTransaction({
+    setSaving(true);
+    const created = await addTransaction({
       type: entryType,
       amount: numeric,
       category: entryType === 'income' && category !== 'Pocket Money' ? 'Income' : category,
       merchant: merchant.trim(),
-      date: date || APP_TODAY,
+      date: date || todayIso,
     });
-    setAmount('');
-    setMerchant('');
-    setSavedNotice(`Saved ${entryType === 'income' ? '+' : '-'}${formatINR(numeric)} to ledger.`);
-    setTimeout(() => setSavedNotice(''), 3000);
+    setSaving(false);
+    if (created) {
+      setAmount('');
+      setMerchant('');
+      setSavedNotice(`Saved ${entryType === 'income' ? '+' : '-'}${formatINR(numeric)} to your ledger.`);
+      setTimeout(() => setSavedNotice(''), 3000);
+    }
   };
 
-  const foodBudget = budgets.find((b) => b.category === 'Food & Dining');
-  const suggestedFoodLimit = mode === 'student' ? 2200 : 7200;
-  const yearlySavingsDelta = foodBudget ? Math.max(0, (foodBudget.limit - suggestedFoodLimit) * 12) : 0;
-
-  const handleApplySuggestion = () => {
-    updateBudgetLimit('Food & Dining', suggestedFoodLimit);
-    setSuggestionApplied(true);
+  const handleSaveNewBudget = async (e: FormEvent) => {
+    e.preventDefault();
+    const val = Number(newBudgetLimit);
+    if (!Number.isFinite(val) || val <= 0) return;
+    await updateBudgetLimit(newBudgetCat, val);
+    setNewBudgetLimit('');
+    setShowBudgetForm(false);
   };
 
   const startEditBudget = (cat: CategoryName, current: number) => {
@@ -73,10 +81,10 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
     setEditLimitVal(String(current));
   };
 
-  const commitEditBudget = (cat: CategoryName) => {
+  const commitEditBudget = async (cat: CategoryName) => {
     const val = Number(editLimitVal);
     if (Number.isFinite(val) && val > 0) {
-      updateBudgetLimit(cat, val);
+      await updateBudgetLimit(cat, val);
     }
     setEditingCategory(null);
   };
@@ -98,9 +106,21 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
     });
   }, [transactions, categoryFilter, typeFilter, searchQuery]);
 
+  const monthLabel = useMemo(() => {
+    const [y, m] = todayIso.split('-').map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  }, [todayIso]);
+
+  const highestBudget = useMemo(() => {
+    if (budgets.length === 0) return null;
+    return [...budgets]
+      .map((b) => ({ ...b, spent: categorySpend[b.category] ?? 0 }))
+      .sort((a, b) => b.spent / Math.max(1, b.limit) - a.spent / Math.max(1, a.limit))[0];
+  }, [budgets, categorySpend]);
+
   return (
     <div className="flex flex-col gap-5 sm:gap-6">
-      {/* Top Row: Manual Entry Form + AI Budget Suggestion */}
+      {/* Top Row: Manual Entry Form + Budget Tip */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch">
         <article className="lg:col-span-8 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-5 sm:p-6 flex flex-col gap-4">
           <header className="flex flex-wrap items-center justify-between gap-3">
@@ -109,7 +129,7 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
                 Log Income or Expense
               </h1>
               <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Manual ledger entry with instant category tagging
+                Saved privately to your account with instant category tagging
               </p>
             </div>
             <div className="inline-flex rounded-sm border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden">
@@ -144,7 +164,7 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
             </div>
           </header>
 
-          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+          <form onSubmit={(e) => void handleSubmit(e)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
             <label className="flex flex-col gap-1">
               <span className="font-label text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface">
                 Amount (₹)
@@ -206,9 +226,10 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
 
             <button
               type="submit"
-              className="w-full px-4 py-2.5 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[14px] font-semibold hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+              disabled={saving}
+              className="w-full px-4 py-2.5 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[14px] font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity whitespace-nowrap cursor-pointer"
             >
-              Save Entry
+              {saving ? 'Saving…' : 'Save Entry'}
             </button>
           </form>
 
@@ -220,49 +241,34 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
           )}
         </article>
 
-        {/* Personalized AI Budget Suggestion */}
+        {/* Budget Pace Summary Card */}
         <article className="lg:col-span-4 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="font-title text-[16px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                AI Budget Suggestion
+                Budget Focus
               </h2>
               <p className="font-label text-[12px] font-medium text-light-secondary dark:text-dark-secondary">
-                Educational · 90d average
+                {highestBudget ? 'Highest utilized category' : 'Get started'}
               </p>
             </div>
             <Icon name="auto_awesome" className="text-[20px] text-light-secondary dark:text-dark-secondary" />
           </div>
 
           <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            {suggestionApplied || (foodBudget && foodBudget.limit <= suggestedFoodLimit) ? (
-              <>
-                Your Food &amp; Dining limit is now tuned at{' '}
-                <strong className="font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                  {formatINR(foodBudget?.limit ?? suggestedFoodLimit)}
-                </strong>
-                . Keep tracking weekly to protect your savings goal.
-              </>
-            ) : (
-              <>
-                Lowering your Food &amp; Dining limit from {formatINR(foodBudget?.limit ?? 8000)} to{' '}
-                <strong className="font-semibold text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                  {formatINR(suggestedFoodLimit)}
-                </strong>{' '}
-                frees {formatINR(yearlySavingsDelta)}/yr for your Emergency Fund.
-              </>
-            )}
+            {highestBudget
+              ? `${highestBudget.category} is at ${formatINR(highestBudget.spent)} of ${formatINR(highestBudget.limit)} (${Math.round(
+                  (highestBudget.spent / Math.max(1, highestBudget.limit)) * 100
+                )}%) for ${monthLabel}.`
+              : 'Add a monthly category limit below to track how your spending compares against your plan.'}
           </p>
 
           <button
             type="button"
-            disabled={Boolean(suggestionApplied || (foodBudget && foodBudget.limit <= suggestedFoodLimit))}
-            onClick={handleApplySuggestion}
-            className="w-full px-4 py-2 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[14px] font-semibold hover:border-light-primary dark:hover:border-dark-primary disabled:opacity-60 transition-colors cursor-pointer"
+            onClick={() => setShowBudgetForm(true)}
+            className="w-full px-4 py-2 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-[14px] font-semibold hover:border-light-primary dark:hover:border-dark-primary transition-colors cursor-pointer"
           >
-            {suggestionApplied || (foodBudget && foodBudget.limit <= suggestedFoodLimit)
-              ? 'Limit Applied'
-              : `Apply ${formatINR(suggestedFoodLimit)} Limit`}
+            {budgets.length > 0 ? 'Add / Update Limit' : 'Create First Budget'}
           </button>
         </article>
       </section>
@@ -275,84 +281,139 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
               Monthly Budget Planner
             </h2>
             <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              December 2026 category limits · Total budgeted: {formatINR(totalBudgeted)}
+              {monthLabel} category limits · Total budgeted: {formatINR(totalBudgeted)}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowBudgetForm((s) => !s)}
+            className="px-3.5 py-1.5 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[13px] font-semibold cursor-pointer"
+          >
+            {showBudgetForm ? 'Cancel' : '+ Set Budget'}
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-          {budgets.map((b) => {
-            const spent = categorySpend[b.category] ?? 0;
-            const pct = b.limit > 0 ? Math.min(100, Math.round((spent / b.limit) * 100)) : 0;
-            const isWarn = pct >= 80;
-            const barClass =
-              pct >= 80
-                ? 'bg-light-warning dark:bg-dark-warning'
-                : pct >= 70
-                ? 'bg-light-secondary dark:bg-dark-secondary'
-                : 'bg-light-primary dark:bg-dark-primary';
-            const badgeClass = isWarn
-              ? 'bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container'
-              : 'bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container';
-
-            return (
-              <article
-                key={b.category}
-                className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-4 flex flex-col justify-between gap-3 h-full"
+        {showBudgetForm && (
+          <form
+            onSubmit={(e) => void handleSaveNewBudget(e)}
+            className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+          >
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-medium">Category</span>
+              <select
+                value={newBudgetCat}
+                onChange={(e) => setNewBudgetCat(e.target.value as CategoryName)}
+                className="px-3 py-2 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-[14px]"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-title text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                    {b.category}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded-full font-label text-[12px] font-medium tabular-nums shrink-0 ${badgeClass}`}>
-                    {pct}%
-                  </span>
-                </div>
+                {EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label text-[12px] font-medium">Monthly Limit (₹)</span>
+              <input
+                type="number"
+                min="1"
+                required
+                value={newBudgetLimit}
+                onChange={(e) => setNewBudgetLimit(e.target.value)}
+                placeholder="e.g. 5000"
+                className="px-3 py-2 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-mono text-[14px]"
+              />
+            </label>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[14px] font-semibold cursor-pointer"
+            >
+              Save Budget
+            </button>
+          </form>
+        )}
 
-                <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
-                  <div className={`h-full rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
-                </div>
+        {budgets.length === 0 ? (
+          <div className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-8 text-center flex flex-col items-center gap-3">
+            <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              No monthly budgets configured yet. Add limits for Food &amp; Dining, Commute, Shopping, or Bills to track your pace.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+            {budgets.map((b) => {
+              const spent = categorySpend[b.category] ?? 0;
+              const pct = b.limit > 0 ? Math.min(100, Math.round((spent / b.limit) * 100)) : 0;
+              const isWarn = pct >= 80;
+              const barClass =
+                pct >= 80
+                  ? 'bg-light-warning dark:bg-dark-warning'
+                  : pct >= 70
+                  ? 'bg-light-secondary dark:bg-dark-secondary'
+                  : 'bg-light-primary dark:bg-dark-primary';
+              const badgeClass = isWarn
+                ? 'bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container'
+                : 'bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container';
 
-                {editingCategory === b.category ? (
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="number"
-                      min="100"
-                      value={editLimitVal}
-                      onChange={(e) => setEditLimitVal(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') commitEditBudget(b.category);
-                        if (e.key === 'Escape') setEditingCategory(null);
-                      }}
-                      className="flex-1 min-w-0 px-2 py-1 rounded-sm border border-light-primary dark:border-dark-primary bg-light-surface-container-low dark:bg-dark-surface-container-low font-mono text-[12px] text-light-on-surface dark:text-dark-on-surface"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      onClick={() => commitEditBudget(b.category)}
-                      className="px-2 py-1 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[11px] font-semibold cursor-pointer"
-                    >
-                      Save
-                    </button>
-                  </div>
-                ) : (
+              return (
+                <article
+                  key={b.category}
+                  className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-4 flex flex-col justify-between gap-3 h-full"
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                      {formatINR(spent)} / {formatINR(b.limit)}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => startEditBudget(b.category, b.limit)}
-                      className="font-label text-[11px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
-                    >
-                      Edit
-                    </button>
+                    <span className="font-title text-[15px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
+                      {b.category}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full font-label text-[12px] font-medium tabular-nums shrink-0 ${badgeClass}`}>
+                      {pct}%
+                    </span>
                   </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
+
+                  <div className="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+                    <div className={`h-full rounded-full ${barClass}`} style={{ width: `${pct}%` }} />
+                  </div>
+
+                  {editingCategory === b.category ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min="1"
+                        value={editLimitVal}
+                        onChange={(e) => setEditLimitVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void commitEditBudget(b.category);
+                          if (e.key === 'Escape') setEditingCategory(null);
+                        }}
+                        className="flex-1 min-w-0 px-2 py-1 rounded-sm border border-light-primary dark:border-dark-primary bg-light-surface-container-low dark:bg-dark-surface-container-low font-mono text-[12px]"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void commitEditBudget(b.category)}
+                        className="px-2 py-1 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-[11px] font-semibold cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-mono text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                        {formatINR(spent)} / {formatINR(b.limit)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => startEditBudget(b.category, b.limit)}
+                        className="font-label text-[11px] font-semibold text-light-primary dark:text-dark-primary hover:underline cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Full Transaction History Table */}
@@ -432,8 +493,10 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
             <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
               {filteredTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    No transactions match your current filters.
+                  <td colSpan={5} className="px-4 py-10 text-center font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    {transactions.length === 0
+                      ? 'Your ledger is empty. Log your first income or expense above.'
+                      : 'No transactions match your current filters.'}
                   </td>
                 </tr>
               ) : (
@@ -469,7 +532,7 @@ export function TransactionsBudgetsPage({ focusBudgets = false }: { focusBudgets
                     <td className="px-4 py-3 text-right">
                       <button
                         type="button"
-                        onClick={() => deleteTransaction(tx.id)}
+                        onClick={() => void deleteTransaction(tx.id)}
                         aria-label={`Delete ${tx.merchant}`}
                         className="inline-flex items-center justify-center w-7 h-7 rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-error dark:hover:text-dark-error hover:bg-light-error-container/30 transition-colors cursor-pointer"
                       >

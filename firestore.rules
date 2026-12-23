@@ -1,0 +1,268 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidCategory(cat) {
+      return cat in [
+        'Food & Dining',
+        'Commute & Metro',
+        'Shopping & Tech',
+        'Bills & Utilities',
+        'Entertainment',
+        'Health & Fitness',
+        'Income',
+        'Pocket Money',
+        'Other'
+      ];
+    }
+
+    function isValidMode(m) {
+      return m in ['pro', 'student'];
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'initials', 'defaultMode', 'streakDays', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'initials', 'defaultMode', 'streakDays', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 150
+        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4
+        && isValidMode(data.defaultMode)
+        && data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll(['ownerId', 'merchant', 'category', 'type', 'amount', 'date', 'mode', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'merchant', 'category', 'type', 'amount', 'date', 'mode', 'note', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.merchant is string && data.merchant.size() >= 1 && data.merchant.size() <= 100
+        && isValidCategory(data.category)
+        && data.type in ['expense', 'income']
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && isValidIsoDate(data.date)
+        && isValidMode(data.mode)
+        && (!('note' in data) || (data.note is string && data.note.size() <= 200))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBudget(data, userId) {
+      return data.keys().hasAll(['ownerId', 'category', 'limit', 'mode', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'category', 'limit', 'mode', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && isValidCategory(data.category)
+        && data.limit is number && data.limit >= 0 && data.limit <= 100000000
+        && isValidMode(data.mode)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGoal(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'saved', 'target', 'deadline', 'mode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'saved', 'target', 'deadline', 'mode', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.saved is number && data.saved >= 0 && data.saved <= 100000000
+        && data.target is number && data.target > 0 && data.target <= 100000000
+        && isValidIsoDate(data.deadline)
+        && isValidMode(data.mode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecurringBill(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'amount', 'dueDay', 'nextDueDate', 'cycle', 'category', 'reminder', 'status', 'mode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'amount', 'dueDay', 'nextDueDate', 'cycle', 'category', 'reminder', 'status', 'mode', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.amount is number && data.amount > 0 && data.amount <= 100000000
+        && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31
+        && isValidIsoDate(data.nextDueDate)
+        && data.cycle in ['Monthly', 'Quarterly', 'Yearly']
+        && isValidCategory(data.category)
+        && data.reminder is bool
+        && data.status in ['active', 'paused']
+        && isValidMode(data.mode)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // --- User Profile (PII isolated strictly to owner) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['defaultMode', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['streakDays', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'initials', 'updatedAt'])
+        );
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+
+      // --- Transactions Subcollection ---
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['merchant', 'category', 'type', 'amount', 'date', 'note']);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(transactionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Budgets Subcollection ---
+      match /budgets/{budgetId} {
+        allow get: if isValidId(userId) && isValidId(budgetId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(budgetId)
+          && isOwner(userId)
+          && isValidBudget(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(budgetId)
+          && isOwner(userId)
+          && isValidBudget(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['limit', 'updatedAt']);
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(budgetId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Savings Goals Subcollection ---
+      match /goals/{goalId} {
+        allow get: if isValidId(userId) && isValidId(goalId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(goalId)
+          && isOwner(userId)
+          && isValidGoal(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(goalId)
+          && isOwner(userId)
+          && isValidGoal(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['saved', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'target', 'deadline', 'updatedAt'])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(goalId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- Recurring Bills Subcollection ---
+      match /recurring/{billId} {
+        allow get: if isValidId(userId) && isValidId(billId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(billId)
+          && isOwner(userId)
+          && isValidRecurringBill(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(billId)
+          && isOwner(userId)
+          && isValidRecurringBill(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reminder', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'amount', 'dueDay', 'nextDueDate', 'cycle', 'category', 'updatedAt'])
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(billId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

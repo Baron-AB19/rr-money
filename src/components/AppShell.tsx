@@ -20,7 +20,8 @@ const DESKTOP_NAV: NavItem[] = [
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { route, setRoute, theme, toggleTheme, mode, toggleMode, user, signOut } = useFinance();
+  const { route, setRoute, theme, toggleTheme, mode, toggleMode, user, signOut, toastError, clearToastError } =
+    useFinance();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -34,7 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const firstName = user.name.split(' ')[0] || 'User';
+  const firstName = user?.name.split(' ')[0] || 'User';
   const roleLabel = mode === 'student' ? 'Student' : 'Pro';
 
   return (
@@ -130,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="flex items-center gap-2 rounded-sm py-1 px-1 hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="w-8 h-8 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center font-label text-[12px] font-semibold shrink-0">
-                  {user.initials}
+                  {user?.initials ?? 'U'}
                 </span>
                 <span className="hidden xl:inline font-label text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface whitespace-nowrap">
                   {firstName} · {roleLabel}
@@ -144,10 +145,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   <div className="px-3 py-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
                     <p className="text-[13px] font-semibold text-light-on-surface dark:text-dark-on-surface truncate">
-                      {user.name}
+                      {user?.name ?? 'User'}
                     </p>
                     <p className="text-[12px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                      {user.email}
+                      {user?.email ?? ''}
                     </p>
                   </div>
                   <button
@@ -179,7 +180,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
-                      signOut();
+                      void signOut();
                     }}
                     className="w-full px-3 py-2 text-left text-[13px] flex items-center gap-2 text-light-error dark:text-dark-error hover:bg-light-error-container/40 dark:hover:bg-dark-error-container/30 cursor-pointer border-t border-light-outline-variant dark:border-dark-outline-variant mt-1 pt-2"
                   >
@@ -195,6 +196,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 lg:pb-10 flex flex-col gap-5 sm:gap-6">
+        {toastError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 px-4 py-3 rounded-sm bg-light-error-container dark:bg-dark-error-container text-light-on-error-container dark:text-dark-on-error-container border border-light-error/30 dark:border-dark-error/30"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Icon name="error" className="text-[18px] shrink-0" />
+              <p className="font-body text-[13px] truncate">{toastError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={clearToastError}
+              aria-label="Dismiss notification"
+              className="inline-flex items-center justify-center w-7 h-7 rounded-sm hover:opacity-80 shrink-0 cursor-pointer"
+            >
+              <Icon name="close" className="text-[16px]" />
+            </button>
+          </div>
+        )}
         {children}
       </main>
 

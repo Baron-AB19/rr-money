@@ -1,13 +1,20 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  INITIAL_BUDGETS,
-  INITIAL_GOALS,
-  INITIAL_RECURRING,
-  INITIAL_TRANSACTIONS,
-  PRO_OPENING_BALANCE,
-  STUDENT_OPENING_BALANCE,
-} from '../data/seedData';
-import { APP_TODAY, CURRENT_MONTH, formatINR, getInitials, simpleHash } from '../lib/format';
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { formatINR, getInitials } from '../lib/format';
 import type {
   BudgetLimit,
   CategoryName,
@@ -15,41 +22,29 @@ import type {
   RecurringBill,
   RouteId,
   SavingsGoal,
-  StoredAccount,
   TrackingMode,
   Transaction,
   UserProfile,
 } from '../types/finance';
 
-const STORAGE_KEYS = {
-  transactions: 'rr_transactions_v1',
-  budgets: 'rr_budgets_v1',
-  goals: 'rr_goals_v1',
-  recurring: 'rr_recurring_v1',
-  theme: 'rr_theme',
-  mode: 'rr_mode_v1',
-  user: 'rr_user_v1',
-  accounts: 'rr_accounts_v1',
-  streak: 'rr_streak_v1',
-};
-
-function readJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
+function getTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
-const DEFAULT_USER: UserProfile = {
-  name: 'Aarav Mehta',
-  email: 'aarav.mehta@rupeesroute.in',
-  initials: 'AM',
-  defaultMode: 'pro',
-  signedIn: true,
-};
+function getCurrentMonthIso(): string {
+  return getTodayIso().slice(0, 7);
+}
+
+function makeBudgetDocId(mode: TrackingMode, category: CategoryName): string {
+  return `${mode}_${category.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+}
+
+function makeSafeId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+const DEFAULT_THEME_KEY = 'rr_theme';
 
 interface FinanceContextValue {
   route: RouteId;
@@ -59,12 +54,20 @@ interface FinanceContextValue {
   mode: TrackingMode;
   toggleMode: () => void;
   setMode: (mode: TrackingMode) => void;
-  user: UserProfile;
-  signIn: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
-  register: (name: string, email: string, password: string, defaultMode: TrackingMode) => Promise<{ ok: boolean; error?: string }>;
-  signOut: () => void;
 
-  // Data collections (filtered by mode where convenient)
+  // Real auth state
+  authReady: boolean;
+  dataLoading: boolean;
+  isNewUser: boolean;
+  user: UserProfile | null;
+  signInWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
+  signOut: () => Promise<void>;
+  toastError: string | null;
+  clearToastError: () => void;
+
+  // Per-user data (filtered by current mode)
+  todayIso: string;
+  currentMonthIso: string;
   allTransactions: Transaction[];
   transactions: Transaction[];
   currentMonthTransactions: Transaction[];
@@ -72,7 +75,7 @@ interface FinanceContextValue {
   goals: SavingsGoal[];
   recurringBills: RecurringBill[];
 
-  // Derived metrics for current mode
+  // Derived metrics (always 0 for new users!)
   netBalance: number;
   monthIncome: number;
   monthExpenses: number;
@@ -83,19 +86,19 @@ interface FinanceContextValue {
   monthlySeries: Array<{ month: string; key: string; income: number; expenses: number }>;
   weeklySeries: Array<{ week: string; income: number; expenses: number }>;
   streakDays: number;
-  incrementStreak: () => void;
+  incrementStreak: () => Promise<void>;
 
-  // Mutations
-  addTransaction: (tx: Omit<Transaction, 'id' | 'mode'>) => Transaction;
-  deleteTransaction: (id: string) => void;
-  updateBudgetLimit: (category: CategoryName, limit: number) => void;
-  addGoal: (goal: Omit<SavingsGoal, 'id' | 'mode'>) => void;
-  contributeGoal: (id: string, amount: number) => void;
-  deleteGoal: (id: string) => void;
-  addRecurringBill: (bill: Omit<RecurringBill, 'id' | 'mode'>) => void;
-  toggleRecurringStatus: (id: string) => void;
-  toggleRecurringReminder: (id: string) => void;
-  deleteRecurringBill: (id: string) => void;
+  // Cloud-persisted mutations
+  addTransaction: (tx: Omit<Transaction, 'id' | 'mode'>) => Promise<Transaction | null>;
+  deleteTransaction: (id: string) => Promise<void>;
+  updateBudgetLimit: (category: CategoryName, limitAmount: number) => Promise<void>;
+  addGoal: (goal: Omit<SavingsGoal, 'id' | 'mode'>) => Promise<void>;
+  contributeGoal: (id: string, amount: number) => Promise<void>;
+  deleteGoal: (id: string) => Promise<void>;
+  addRecurringBill: (bill: Omit<RecurringBill, 'id' | 'mode'>) => Promise<void>;
+  toggleRecurringStatus: (id: string) => Promise<void>;
+  toggleRecurringReminder: (id: string) => Promise<void>;
+  deleteRecurringBill: (id: string) => Promise<void>;
 
   // AI chat history
   chatMessages: ChatMessage[];
@@ -105,50 +108,45 @@ interface FinanceContextValue {
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
-const INITIAL_CHAT: ChatMessage[] = [
-  {
-    id: 'msg-welcome-user',
-    role: 'user',
-    text: 'Where did most of my money go this month, and how much can I save?',
-    timestamp: '2026-12-23T09:15:00',
-  },
-  {
-    id: 'msg-welcome-ai',
-    role: 'assistant',
-    text: 'Your largest category in December is Food & Dining (₹6,560 · 40.3% of expenses), followed by Shopping & Tech (₹4,200). At your current pace, you are projected to save ₹68,710 this month.',
-    timestamp: '2026-12-23T09:15:04',
-    metrics: [
-      { label: 'Suggested Food Cap', value: '₹7,200 / mo', tone: 'default' },
-      { label: 'December Savings', value: '₹68,710', tone: 'success' },
-    ],
-  },
-];
+function makeWelcomeChat(userName: string): ChatMessage[] {
+  const first = userName.split(' ')[0] || 'there';
+  return [
+    {
+      id: 'msg-welcome-ai',
+      role: 'assistant',
+      text: `Hi ${first}, your private Rupees Route ledger is connected. Log your first income or expense, or ask me something like "Log ₹250 on lunch today" or "Where did most of my money go this month?".`,
+      timestamp: new Date().toISOString(),
+    },
+  ];
+}
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const currentMonthIso = useMemo(() => getCurrentMonthIso(), []);
+
   const [route, setRoute] = useState<RouteId>('dashboard');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      return localStorage.getItem(STORAGE_KEYS.theme) === 'dark' ? 'dark' : 'light';
+      return localStorage.getItem(DEFAULT_THEME_KEY) === 'dark' ? 'dark' : 'light';
     } catch {
       return 'light';
     }
   });
-  const [mode, setMode] = useState<TrackingMode>(() => readJson<TrackingMode>(STORAGE_KEYS.mode, 'pro'));
-  const [user, setUser] = useState<UserProfile>(() => readJson<UserProfile>(STORAGE_KEYS.user, DEFAULT_USER));
-  const [allTransactions, setAllTransactions] = useState<Transaction[]>(() =>
-    readJson<Transaction[]>(STORAGE_KEYS.transactions, INITIAL_TRANSACTIONS)
-  );
-  const [allBudgets, setAllBudgets] = useState<BudgetLimit[]>(() =>
-    readJson<BudgetLimit[]>(STORAGE_KEYS.budgets, INITIAL_BUDGETS)
-  );
-  const [allGoals, setAllGoals] = useState<SavingsGoal[]>(() =>
-    readJson<SavingsGoal[]>(STORAGE_KEYS.goals, INITIAL_GOALS)
-  );
-  const [allRecurring, setAllRecurring] = useState<RecurringBill[]>(() =>
-    readJson<RecurringBill[]>(STORAGE_KEYS.recurring, INITIAL_RECURRING)
-  );
-  const [streakDays, setStreakDays] = useState<number>(() => readJson<number>(STORAGE_KEYS.streak, 12));
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT);
+
+  const [authReady, setAuthReady] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [isNewUser, setIsNewUser] = useState(false);
+  const [uid, setUid] = useState<string | null>(null);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [mode, setModeState] = useState<TrackingMode>('pro');
+  const [streakDays, setStreakDays] = useState<number>(0);
+  const [toastError, setToastError] = useState<string | null>(null);
+
+  const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
+  const [allBudgets, setAllBudgets] = useState<BudgetLimit[]>([]);
+  const [allGoals, setAllGoals] = useState<SavingsGoal[]>([]);
+  const [allRecurring, setAllRecurring] = useState<RecurringBill[]>([]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(makeWelcomeChat('there'));
 
   useEffect(() => {
     const root = document.documentElement;
@@ -158,110 +156,240 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       root.classList.remove('dark');
     }
     try {
-      localStorage.setItem(STORAGE_KEYS.theme, theme);
+      localStorage.setItem(DEFAULT_THEME_KEY, theme);
     } catch {
-      // ignore storage quota errors
+      // ignore storage errors
     }
   }, [theme]);
 
-  useEffect(() => {
+  const clearToastError = useCallback(() => setToastError(null), []);
+
+  const reportError = useCallback((err: unknown, op: OperationType, path: string) => {
     try {
-      localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(allTransactions));
-      localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(allBudgets));
-      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(allGoals));
-      localStorage.setItem(STORAGE_KEYS.recurring, JSON.stringify(allRecurring));
-      localStorage.setItem(STORAGE_KEYS.mode, JSON.stringify(mode));
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user));
-      localStorage.setItem(STORAGE_KEYS.streak, JSON.stringify(streakDays));
-    } catch {
-      // ignore storage errors
+      handleFirestoreError(err, op, path);
+    } catch (wrapped) {
+      const msg = err instanceof Error ? err.message : 'Unable to sync with cloud database.';
+      if (msg.toLowerCase().includes('quota')) {
+        setToastError('Daily Firestore quota reached. Changes could not be saved right now.');
+      } else {
+        setToastError(msg);
+      }
+      console.error(wrapped);
     }
-  }, [allTransactions, allBudgets, allGoals, allRecurring, mode, user, streakDays]);
+  }, []);
+
+  // Load user profile & collections cleanly on auth change
+  const loadUserWorkspace = useCallback(
+    async (firebaseUid: string, displayName: string, email: string) => {
+      setDataLoading(true);
+      setToastError(null);
+      const userPath = `users/${firebaseUid}`;
+      try {
+        const userRef = doc(db, 'users', firebaseUid);
+        const snap = await getDoc(userRef);
+
+        let profileName = displayName || email.split('@')[0] || 'User';
+        let profileMode: TrackingMode = 'pro';
+        let profileStreak = 0;
+
+        if (!snap.exists()) {
+          // Brand new user: initialize clean empty profile in Firestore
+          setIsNewUser(true);
+          const cleanName = profileName.slice(0, 100);
+          const cleanEmail = email.slice(0, 150);
+          const initials = getInitials(cleanName);
+          await setDoc(userRef, {
+            uid: firebaseUid,
+            name: cleanName,
+            email: cleanEmail,
+            initials,
+            defaultMode: 'pro',
+            streakDays: 0,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          setUser({
+            name: cleanName,
+            email: cleanEmail,
+            initials,
+            defaultMode: 'pro',
+            signedIn: true,
+          });
+          setModeState('pro');
+          setStreakDays(0);
+          setAllTransactions([]);
+          setAllBudgets([]);
+          setAllGoals([]);
+          setAllRecurring([]);
+          setChatMessages(makeWelcomeChat(cleanName));
+          setDataLoading(false);
+          return;
+        }
+
+        // Returning user: load their existing saved profile & data
+        setIsNewUser(false);
+        const data = snap.data();
+        profileName = typeof data.name === 'string' && data.name ? data.name : profileName;
+        profileMode = data.defaultMode === 'student' ? 'student' : 'pro';
+        profileStreak = typeof data.streakDays === 'number' ? data.streakDays : 0;
+
+        setUser({
+          name: profileName,
+          email: typeof data.email === 'string' ? data.email : email,
+          initials: typeof data.initials === 'string' ? data.initials : getInitials(profileName),
+          defaultMode: profileMode,
+          signedIn: true,
+        });
+        setModeState(profileMode);
+        setStreakDays(profileStreak);
+        setChatMessages(makeWelcomeChat(profileName));
+
+        const txPath = `${userPath}/transactions`;
+        const bPath = `${userPath}/budgets`;
+        const gPath = `${userPath}/goals`;
+        const rPath = `${userPath}/recurring`;
+
+        const [txSnap, bSnap, gSnap, rSnap] = await Promise.all([
+          getDocs(query(collection(db, txPath), where('ownerId', '==', firebaseUid), limit(250))),
+          getDocs(query(collection(db, bPath), where('ownerId', '==', firebaseUid), limit(50))),
+          getDocs(query(collection(db, gPath), where('ownerId', '==', firebaseUid), limit(50))),
+          getDocs(query(collection(db, rPath), where('ownerId', '==', firebaseUid), limit(50))),
+        ]);
+
+        setAllTransactions(
+          txSnap.docs.map((d) => {
+            const v = d.data();
+            return {
+              id: d.id,
+              merchant: String(v.merchant ?? ''),
+              category: v.category as CategoryName,
+              type: v.type === 'income' ? 'income' : 'expense',
+              amount: Number(v.amount ?? 0),
+              date: String(v.date ?? todayIso),
+              mode: v.mode === 'student' ? 'student' : 'pro',
+              note: typeof v.note === 'string' ? v.note : undefined,
+            };
+          })
+        );
+
+        setAllBudgets(
+          bSnap.docs.map((d) => {
+            const v = d.data();
+            return {
+              category: v.category as CategoryName,
+              limit: Number(v.limit ?? 0),
+              mode: v.mode === 'student' ? 'student' : 'pro',
+            };
+          })
+        );
+
+        setAllGoals(
+          gSnap.docs.map((d) => {
+            const v = d.data();
+            return {
+              id: d.id,
+              title: String(v.title ?? ''),
+              saved: Number(v.saved ?? 0),
+              target: Number(v.target ?? 1),
+              deadline: String(v.deadline ?? todayIso),
+              mode: v.mode === 'student' ? 'student' : 'pro',
+            };
+          })
+        );
+
+        setAllRecurring(
+          rSnap.docs.map((d) => {
+            const v = d.data();
+            return {
+              id: d.id,
+              name: String(v.name ?? ''),
+              amount: Number(v.amount ?? 0),
+              dueDay: Number(v.dueDay ?? 1),
+              nextDueDate: String(v.nextDueDate ?? todayIso),
+              cycle: v.cycle === 'Quarterly' || v.cycle === 'Yearly' ? v.cycle : 'Monthly',
+              category: v.category as CategoryName,
+              reminder: Boolean(v.reminder),
+              status: v.status === 'paused' ? 'paused' : 'active',
+              mode: v.mode === 'student' ? 'student' : 'pro',
+            };
+          })
+        );
+      } catch (err) {
+        reportError(err, OperationType.GET, userPath);
+      } finally {
+        setDataLoading(false);
+      }
+    },
+    [reportError, todayIso]
+  );
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) {
+        setUid(null);
+        setUser(null);
+        setIsNewUser(false);
+        setAllTransactions([]);
+        setAllBudgets([]);
+        setAllGoals([]);
+        setAllRecurring([]);
+        setStreakDays(0);
+        setRoute('auth');
+        setAuthReady(true);
+        return;
+      }
+      setUid(fbUser.uid);
+      setRoute((prev) => (prev === 'auth' ? 'dashboard' : prev));
+      setAuthReady(true);
+      void loadUserWorkspace(
+        fbUser.uid,
+        fbUser.displayName || 'Rupees Route User',
+        fbUser.email || ''
+      );
+    });
+    return unsubscribe;
+  }, [loadUserWorkspace]);
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  const toggleMode = () => setMode((prev) => (prev === 'pro' ? 'student' : 'pro'));
 
-  const signIn = async (email: string, password: string): Promise<{ ok: boolean; error?: string }> => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail || !password) {
-      return { ok: false, error: 'Please enter both email and password.' };
-    }
+  const setMode = useCallback(
+    (nextMode: TrackingMode) => {
+      setModeState(nextMode);
+      if (!uid) return;
+      const userPath = `users/${uid}`;
+      void updateDoc(doc(db, 'users', uid), {
+        defaultMode: nextMode,
+        updatedAt: serverTimestamp(),
+      }).catch((err) => reportError(err, OperationType.UPDATE, userPath));
+    },
+    [uid, reportError]
+  );
 
-    const accounts = readJson<StoredAccount[]>(STORAGE_KEYS.accounts, []);
-    const existing = accounts.find((acc) => acc.email.toLowerCase() === normalizedEmail);
-    if (existing) {
-      const hash = await simpleHash(password);
-      if (hash !== existing.passwordHash) {
-        return { ok: false, error: 'Incorrect password for this account.' };
-      }
-      setUser({
-        name: existing.name,
-        email: existing.email,
-        initials: getInitials(existing.name),
-        defaultMode: existing.defaultMode,
-        signedIn: true,
-      });
-      setMode(existing.defaultMode);
+  const toggleMode = useCallback(() => {
+    setMode(mode === 'pro' ? 'student' : 'pro');
+  }, [mode, setMode]);
+
+  const signInWithGoogle = async (): Promise<{ ok: boolean; error?: string }> => {
+    try {
+      await signInWithPopup(auth, googleProvider);
       setRoute('dashboard');
       return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      if (msg.includes('popup-closed-by-user')) {
+        return { ok: false, error: 'Sign-in window was closed before completing.' };
+      }
+      return { ok: false, error: msg };
     }
-
-    // Allow default demo sign-in cleanly
-    const displayName =
-      normalizedEmail === DEFAULT_USER.email ? DEFAULT_USER.name : normalizedEmail.split('@')[0].replace(/[._-]/g, ' ');
-    const properName = displayName
-      .split(' ')
-      .filter(Boolean)
-      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-      .join(' ');
-    setUser({
-      name: properName || DEFAULT_USER.name,
-      email: normalizedEmail,
-      initials: getInitials(properName || DEFAULT_USER.name),
-      defaultMode: 'pro',
-      signedIn: true,
-    });
-    setRoute('dashboard');
-    return { ok: true };
   };
 
-  const register = async (
-    name: string,
-    email: string,
-    password: string,
-    defaultMode: TrackingMode
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const cleanName = name.trim();
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!cleanName || !normalizedEmail || password.length < 8) {
-      return { ok: false, error: 'Enter your name, email, and a password with at least 8 characters.' };
-    }
-    const passwordHash = await simpleHash(password);
-    const accounts = readJson<StoredAccount[]>(STORAGE_KEYS.accounts, []);
-    const nextAccounts = [
-      ...accounts.filter((a) => a.email.toLowerCase() !== normalizedEmail),
-      { name: cleanName, email: normalizedEmail, passwordHash, defaultMode },
-    ];
+  const signOut = async () => {
     try {
-      localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(nextAccounts));
-    } catch {
-      // ignore storage errors
+      await firebaseSignOut(auth);
+      setRoute('auth');
+    } catch (err) {
+      setToastError(err instanceof Error ? err.message : 'Could not sign out.');
     }
-    setUser({
-      name: cleanName,
-      email: normalizedEmail,
-      initials: getInitials(cleanName),
-      defaultMode,
-      signedIn: true,
-    });
-    setMode(defaultMode);
-    setRoute('dashboard');
-    return { ok: true };
-  };
-
-  const signOut = () => {
-    setUser((prev) => ({ ...prev, signedIn: false }));
-    setRoute('auth');
   };
 
   const transactions = useMemo(
@@ -273,52 +401,65 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 
   const currentMonthTransactions = useMemo(
-    () => transactions.filter((tx) => tx.date.startsWith(CURRENT_MONTH)),
-    [transactions]
+    () => transactions.filter((tx) => tx.date.startsWith(currentMonthIso)),
+    [transactions, currentMonthIso]
   );
 
   const budgets = useMemo(() => allBudgets.filter((b) => b.mode === mode), [allBudgets, mode]);
   const goals = useMemo(() => allGoals.filter((g) => g.mode === mode), [allGoals, mode]);
   const recurringBills = useMemo(() => allRecurring.filter((r) => r.mode === mode), [allRecurring, mode]);
 
-  const { monthIncome, monthExpenses, categorySpend, netBalance, savingsRate, totalBudgeted, totalBudgetSpent } =
-    useMemo(() => {
-      let inc = 0;
-      let exp = 0;
-      const spendMap: Record<string, number> = {};
-      for (const tx of currentMonthTransactions) {
-        if (tx.type === 'income') {
-          inc += tx.amount;
-        } else {
-          exp += tx.amount;
-          spendMap[tx.category] = (spendMap[tx.category] ?? 0) + tx.amount;
-        }
+  const {
+    monthIncome,
+    monthExpenses,
+    categorySpend,
+    netBalance,
+    savingsRate,
+    totalBudgeted,
+    totalBudgetSpent,
+  } = useMemo(() => {
+    let allInc = 0;
+    let allExp = 0;
+    for (const tx of transactions) {
+      if (tx.type === 'income') allInc += tx.amount;
+      else allExp += tx.amount;
+    }
+    let inc = 0;
+    let exp = 0;
+    const spendMap: Record<string, number> = {};
+    for (const tx of currentMonthTransactions) {
+      if (tx.type === 'income') inc += tx.amount;
+      else {
+        exp += tx.amount;
+        spendMap[tx.category] = (spendMap[tx.category] ?? 0) + tx.amount;
       }
-      const opening = mode === 'pro' ? PRO_OPENING_BALANCE : STUDENT_OPENING_BALANCE;
-      const balance = opening + inc - exp;
-      const rate = inc > 0 ? Math.max(0, Math.round(((inc - exp) / inc) * 1000) / 10) : 0;
-      const budgeted = budgets.reduce((sum, b) => sum + b.limit, 0);
-      const budgetSpent = budgets.reduce((sum, b) => sum + (spendMap[b.category] ?? 0), 0);
-      return {
-        monthIncome: inc,
-        monthExpenses: exp,
-        categorySpend: spendMap,
-        netBalance: balance,
-        savingsRate: rate,
-        totalBudgeted: budgeted,
-        totalBudgetSpent: budgetSpent,
-      };
-    }, [currentMonthTransactions, mode, budgets]);
+    }
+    const balance = allInc - allExp;
+    const rate = inc > 0 ? Math.max(0, Math.round(((inc - exp) / inc) * 1000) / 10) : 0;
+    const budgeted = budgets.reduce((sum, b) => sum + b.limit, 0);
+    const budgetSpent = budgets.reduce((sum, b) => sum + (spendMap[b.category] ?? 0), 0);
+    return {
+      monthIncome: inc,
+      monthExpenses: exp,
+      categorySpend: spendMap,
+      netBalance: balance,
+      savingsRate: rate,
+      totalBudgeted: budgeted,
+      totalBudgetSpent: budgetSpent,
+    };
+  }, [transactions, currentMonthTransactions, budgets]);
 
+  // Last 6 rolling months dynamically computed from real user transactions
   const monthlySeries = useMemo(() => {
-    const months = [
-      { key: '2026-07', month: 'Jul' },
-      { key: '2026-08', month: 'Aug' },
-      { key: '2026-09', month: 'Sep' },
-      { key: '2026-10', month: 'Oct' },
-      { key: '2026-11', month: 'Nov' },
-      { key: '2026-12', month: 'Dec' },
-    ];
+    const now = new Date();
+    const months: Array<{ key: string; month: string }> = [];
+    for (let i = 5; i >= 0; i--) {
+      const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push({
+        key: `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`,
+        month: dt.toLocaleDateString('en-IN', { month: 'short' }),
+      });
+    }
     return months.map((m) => {
       let income = 0;
       let expenses = 0;
@@ -348,83 +489,258 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return buckets;
   }, [currentMonthTransactions]);
 
-  const addTransaction = (tx: Omit<Transaction, 'id' | 'mode'>): Transaction => {
-    const created: Transaction = {
-      ...tx,
-      id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  const addTransaction = async (tx: Omit<Transaction, 'id' | 'mode'>): Promise<Transaction | null> => {
+    if (!uid) return null;
+    const cleanMerchant = tx.merchant.trim().slice(0, 100);
+    const cleanAmount = Math.min(100000000, Math.max(0.01, Number(tx.amount)));
+    if (!cleanMerchant || !Number.isFinite(cleanAmount)) return null;
+
+    const id = makeSafeId('tx');
+    const path = `users/${uid}/transactions`;
+    const payload: Record<string, unknown> = {
+      ownerId: uid,
+      merchant: cleanMerchant,
+      category: tx.category,
+      type: tx.type,
+      amount: cleanAmount,
+      date: tx.date,
       mode,
+      createdAt: serverTimestamp(),
     };
-    setAllTransactions((prev) => [created, ...prev]);
-    return created;
+    if (tx.note && tx.note.trim()) {
+      payload.note = tx.note.trim().slice(0, 200);
+    }
+
+    try {
+      await setDoc(doc(db, path, id), payload);
+      const created: Transaction = {
+        id,
+        merchant: cleanMerchant,
+        category: tx.category,
+        type: tx.type,
+        amount: cleanAmount,
+        date: tx.date,
+        mode,
+        note: typeof payload.note === 'string' ? payload.note : undefined,
+      };
+      setAllTransactions((prev) => [created, ...prev]);
+      setIsNewUser(false);
+      return created;
+    } catch (err) {
+      reportError(err, OperationType.CREATE, `${path}/${id}`);
+      return null;
+    }
   };
 
-  const deleteTransaction = (id: string) => {
-    setAllTransactions((prev) => prev.filter((t) => t.id !== id));
+  const deleteTransaction = async (id: string) => {
+    if (!uid) return;
+    const path = `users/${uid}/transactions/${id}`;
+    try {
+      await deleteDoc(doc(db, `users/${uid}/transactions`, id));
+      setAllTransactions((prev) => prev.filter((t) => t.id !== id));
+    } catch (err) {
+      reportError(err, OperationType.DELETE, path);
+    }
   };
 
-  const updateBudgetLimit = (category: CategoryName, limit: number) => {
-    const safeLimit = Math.max(0, Math.round(limit));
-    setAllBudgets((prev) => {
-      const idx = prev.findIndex((b) => b.mode === mode && b.category === category);
-      if (idx === -1) {
-        return [...prev, { category, limit: safeLimit, mode }];
+  const updateBudgetLimit = async (category: CategoryName, limitAmount: number) => {
+    if (!uid) return;
+    const safeLimit = Math.min(100000000, Math.max(0, Math.round(limitAmount)));
+    const docId = makeBudgetDocId(mode, category);
+    const path = `users/${uid}/budgets/${docId}`;
+    const existingBudget = allBudgets.find((b) => b.mode === mode && b.category === category);
+
+    try {
+      if (existingBudget) {
+        await updateDoc(doc(db, `users/${uid}/budgets`, docId), {
+          limit: safeLimit,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, `users/${uid}/budgets`, docId), {
+          ownerId: uid,
+          category,
+          limit: safeLimit,
+          mode,
+          updatedAt: serverTimestamp(),
+        });
       }
-      return prev.map((b, i) => (i === idx ? { ...b, limit: safeLimit } : b));
-    });
+      setAllBudgets((prev) => {
+        const idx = prev.findIndex((b) => b.mode === mode && b.category === category);
+        if (idx === -1) return [...prev, { category, limit: safeLimit, mode }];
+        return prev.map((b, i) => (i === idx ? { ...b, limit: safeLimit } : b));
+      });
+    } catch (err) {
+      reportError(err, existingBudget ? OperationType.UPDATE : OperationType.CREATE, path);
+    }
   };
 
-  const addGoal = (goal: Omit<SavingsGoal, 'id' | 'mode'>) => {
-    const created: SavingsGoal = {
-      ...goal,
-      id: `goal-${Date.now()}`,
-      mode,
-    };
-    setAllGoals((prev) => [...prev, created]);
+  const addGoal = async (goal: Omit<SavingsGoal, 'id' | 'mode'>) => {
+    if (!uid) return;
+    const cleanTitle = goal.title.trim().slice(0, 80);
+    const target = Math.min(100000000, Math.max(1, Number(goal.target)));
+    const saved = Math.min(target, Math.max(0, Number(goal.saved) || 0));
+    if (!cleanTitle) return;
+
+    const id = makeSafeId('goal');
+    const path = `users/${uid}/goals/${id}`;
+    try {
+      await setDoc(doc(db, `users/${uid}/goals`, id), {
+        ownerId: uid,
+        title: cleanTitle,
+        saved,
+        target,
+        deadline: goal.deadline,
+        mode,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setAllGoals((prev) => [...prev, { id, title: cleanTitle, saved, target, deadline: goal.deadline, mode }]);
+    } catch (err) {
+      reportError(err, OperationType.CREATE, path);
+    }
   };
 
-  const contributeGoal = (id: string, amount: number) => {
-    const safe = Math.max(0, Math.round(amount));
-    if (!safe) return;
-    setAllGoals((prev) => prev.map((g) => (g.id === id ? { ...g, saved: Math.min(g.target, g.saved + safe) } : g)));
+  const contributeGoal = async (id: string, amount: number) => {
+    if (!uid) return;
+    const existingGoal = allGoals.find((g) => g.id === id);
+    if (!existingGoal) return;
+    const nextSaved = Math.min(existingGoal.target, existingGoal.saved + Math.max(0, Math.round(amount)));
+    const path = `users/${uid}/goals/${id}`;
+    try {
+      await updateDoc(doc(db, `users/${uid}/goals`, id), {
+        saved: nextSaved,
+        updatedAt: serverTimestamp(),
+      });
+      setAllGoals((prev) => prev.map((g) => (g.id === id ? { ...g, saved: nextSaved } : g)));
+    } catch (err) {
+      reportError(err, OperationType.UPDATE, path);
+    }
   };
 
-  const deleteGoal = (id: string) => {
-    setAllGoals((prev) => prev.filter((g) => g.id !== id));
+  const deleteGoal = async (id: string) => {
+    if (!uid) return;
+    const path = `users/${uid}/goals/${id}`;
+    try {
+      await deleteDoc(doc(db, `users/${uid}/goals`, id));
+      setAllGoals((prev) => prev.filter((g) => g.id !== id));
+    } catch (err) {
+      reportError(err, OperationType.DELETE, path);
+    }
   };
 
-  const addRecurringBill = (bill: Omit<RecurringBill, 'id' | 'mode'>) => {
-    const created: RecurringBill = {
-      ...bill,
-      id: `rec-${Date.now()}`,
-      mode,
-    };
-    setAllRecurring((prev) => [...prev, created]);
+  const addRecurringBill = async (bill: Omit<RecurringBill, 'id' | 'mode'>) => {
+    if (!uid) return;
+    const cleanName = bill.name.trim().slice(0, 80);
+    const amount = Math.min(100000000, Math.max(1, Number(bill.amount)));
+    const dueDay = Math.min(31, Math.max(1, Math.round(Number(bill.dueDay) || 1)));
+    if (!cleanName) return;
+
+    const id = makeSafeId('rec');
+    const path = `users/${uid}/recurring/${id}`;
+    try {
+      await setDoc(doc(db, `users/${uid}/recurring`, id), {
+        ownerId: uid,
+        name: cleanName,
+        amount,
+        dueDay,
+        nextDueDate: bill.nextDueDate,
+        cycle: bill.cycle,
+        category: bill.category,
+        reminder: Boolean(bill.reminder),
+        status: bill.status,
+        mode,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setAllRecurring((prev) => [
+        ...prev,
+        {
+          id,
+          name: cleanName,
+          amount,
+          dueDay,
+          nextDueDate: bill.nextDueDate,
+          cycle: bill.cycle,
+          category: bill.category,
+          reminder: Boolean(bill.reminder),
+          status: bill.status,
+          mode,
+        },
+      ]);
+    } catch (err) {
+      reportError(err, OperationType.CREATE, path);
+    }
   };
 
-  const toggleRecurringStatus = (id: string) => {
-    setAllRecurring((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: r.status === 'active' ? 'paused' : 'active' } : r))
-    );
+  const toggleRecurringStatus = async (id: string) => {
+    if (!uid) return;
+    const target = allRecurring.find((r) => r.id === id);
+    if (!target) return;
+    const nextStatus = target.status === 'active' ? 'paused' : 'active';
+    const path = `users/${uid}/recurring/${id}`;
+    try {
+      await updateDoc(doc(db, `users/${uid}/recurring`, id), {
+        status: nextStatus,
+        updatedAt: serverTimestamp(),
+      });
+      setAllRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r)));
+    } catch (err) {
+      reportError(err, OperationType.UPDATE, path);
+    }
   };
 
-  const toggleRecurringReminder = (id: string) => {
-    setAllRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, reminder: !r.reminder } : r)));
+  const toggleRecurringReminder = async (id: string) => {
+    if (!uid) return;
+    const target = allRecurring.find((r) => r.id === id);
+    if (!target) return;
+    const nextReminder = !target.reminder;
+    const path = `users/${uid}/recurring/${id}`;
+    try {
+      await updateDoc(doc(db, `users/${uid}/recurring`, id), {
+        reminder: nextReminder,
+        updatedAt: serverTimestamp(),
+      });
+      setAllRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, reminder: nextReminder } : r)));
+    } catch (err) {
+      reportError(err, OperationType.UPDATE, path);
+    }
   };
 
-  const deleteRecurringBill = (id: string) => {
-    setAllRecurring((prev) => prev.filter((r) => r.id !== id));
+  const deleteRecurringBill = async (id: string) => {
+    if (!uid) return;
+    const path = `users/${uid}/recurring/${id}`;
+    try {
+      await deleteDoc(doc(db, `users/${uid}/recurring`, id));
+      setAllRecurring((prev) => prev.filter((r) => r.id !== id));
+    } catch (err) {
+      reportError(err, OperationType.DELETE, path);
+    }
   };
 
-  const incrementStreak = () => setStreakDays((d) => Math.min(365, d + 1));
+  const incrementStreak = async () => {
+    if (!uid) return;
+    const next = Math.min(3650, streakDays + 1);
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        streakDays: next,
+        updatedAt: serverTimestamp(),
+      });
+      setStreakDays(next);
+    } catch (err) {
+      reportError(err, OperationType.UPDATE, path);
+    }
+  };
 
   const ledgerSummaryForAI = () => ({
-    today: APP_TODAY,
+    today: todayIso,
     mode: mode === 'pro' ? 'Young Pro' : 'Pocket Money (Student)',
-    userName: user.name,
+    userName: user?.name ?? 'User',
     netBalanceFormatted: formatINR(netBalance),
-    decemberIncome: monthIncome,
-    decemberExpenses: monthExpenses,
-    decemberSavings: monthIncome - monthExpenses,
+    currentMonthIncome: monthIncome,
+    currentMonthExpenses: monthExpenses,
+    currentMonthSavings: monthIncome - monthExpenses,
     savingsRatePercent: savingsRate,
     categorySpend,
     budgets: budgets.map((b) => ({
@@ -442,7 +758,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       amount: r.amount,
       nextDueDate: r.nextDueDate,
       status: r.status,
-      overlapNote: r.overlapNote ?? null,
     })),
     recentTransactions: currentMonthTransactions.slice(0, 12).map((t) => ({
       merchant: t.merchant,
@@ -461,10 +776,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     mode,
     toggleMode,
     setMode,
+    authReady,
+    dataLoading,
+    isNewUser,
     user,
-    signIn,
-    register,
+    signInWithGoogle,
     signOut,
+    toastError,
+    clearToastError,
+    todayIso,
+    currentMonthIso,
     allTransactions,
     transactions,
     currentMonthTransactions,

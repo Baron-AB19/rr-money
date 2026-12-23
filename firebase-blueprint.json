@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and workspace preferences stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "initials": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4
+        },
+        "defaultMode": {
+          "type": "string",
+          "enum": ["pro", "student"]
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Active no-spend streak day count (0 to 3650)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "initials", "defaultMode", "streakDays", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A single income or expense ledger entry owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "merchant": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Food & Dining",
+            "Commute & Metro",
+            "Shopping & Tech",
+            "Bills & Utilities",
+            "Entertainment",
+            "Health & Fitness",
+            "Income",
+            "Pocket Money",
+            "Other"
+          ]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["expense", "income"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive INR amount (> 0 and <= 100000000)."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["pro", "student"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "merchant", "category", "type", "amount", "date", "mode", "createdAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "A monthly category budget limit configured by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Food & Dining",
+            "Commute & Metro",
+            "Shopping & Tech",
+            "Bills & Utilities",
+            "Entertainment",
+            "Health & Fitness",
+            "Income",
+            "Pocket Money",
+            "Other"
+          ]
+        },
+        "limit": {
+          "type": "number",
+          "description": "Budget cap in INR (>= 0 and <= 100000000)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["pro", "student"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "category", "limit", "mode", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "A user savings goal with target and progress.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "saved": {
+          "type": "number",
+          "description": "Saved INR amount (>= 0 and <= 100000000)."
+        },
+        "target": {
+          "type": "number",
+          "description": "Target INR amount (> 0 and <= 100000000)."
+        },
+        "deadline": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["pro", "student"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "saved", "target", "deadline", "mode", "createdAt", "updatedAt"]
+    },
+    "RecurringBill": {
+      "title": "RecurringBill",
+      "description": "A recurring monthly, quarterly, or yearly bill or subscription owned by a user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive INR amount (> 0 and <= 100000000)."
+        },
+        "dueDay": {
+          "type": "integer",
+          "description": "Day of month (1 to 31)."
+        },
+        "nextDueDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "cycle": {
+          "type": "string",
+          "enum": ["Monthly", "Quarterly", "Yearly"]
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Food & Dining",
+            "Commute & Metro",
+            "Shopping & Tech",
+            "Bills & Utilities",
+            "Entertainment",
+            "Health & Fitness",
+            "Income",
+            "Pocket Money",
+            "Other"
+          ]
+        },
+        "reminder": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "paused"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["pro", "student"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "amount", "dueDay", "nextDueDate", "cycle", "category", "reminder", "status", "mode", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile, preferences, and streak counter. Readable and writable strictly by the owning authenticated user."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-owned income and expense ledger entries."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "User-owned monthly category budget limits."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User-owned savings goals."
+    },
+    "/users/{userId}/recurring/{billId}": {
+      "schema": { "$ref": "#/entities/RecurringBill" },
+      "description": "User-owned recurring bills and subscriptions."
+    }
+  }
+}
