@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Icon } from '../components/Icon';
 import { useFinance } from '../context/FinanceContext';
+import { apiFetch } from '../lib/api';
 import {
   formatFullDate,
   formatINR,
@@ -69,31 +70,21 @@ export function DashboardPage() {
     if (!trimmed) return;
     setParsing(true);
     setNlStatus({ text: 'Parsing with Gemini…', tone: 'neutral' });
-    try {
-      const res = await fetch('/api/ai/parse-transaction', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'RupeesRoute',
-        },
-        credentials: 'include',
-        body: JSON.stringify({ text: trimmed, today: todayIso, pocketMode: mode === 'student' }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Could not parse entry.');
-      }
-      if (data.transaction) {
-        setAiParsed(data.transaction);
-        setNlStatus({ text: 'Parsed by AI · Review & approve', tone: 'success' });
-      }
-    } catch (err) {
+    const res = await apiFetch<{ transaction?: SuggestedTransaction }>('/api/ai/parse-transaction', {
+      method: 'POST',
+      body: JSON.stringify({ text: trimmed, today: todayIso, pocketMode: mode === 'student' }),
+    });
+    setParsing(false);
+    if (!res.ok) {
       setNlStatus({
-        text: err instanceof Error ? err.message : 'Unable to reach AI parser.',
+        text: res.error || 'Unable to reach AI parser.',
         tone: 'error',
       });
-    } finally {
-      setParsing(false);
+      return;
+    }
+    if (res.data.transaction) {
+      setAiParsed(res.data.transaction);
+      setNlStatus({ text: 'Parsed by AI · Review & approve', tone: 'success' });
     }
   };
 

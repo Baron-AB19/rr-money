@@ -132,7 +132,7 @@ export function AuthPage() {
                   Welcome back to your ledger
                 </h1>
                 <p className="font-body text-[14px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  Sign in with your encrypted credentials to resume tracking.
+                  Sign in to your account to resume tracking.
                 </p>
               </div>
 
@@ -238,7 +238,7 @@ export function AuthPage() {
                   htmlFor="register-password"
                   className="font-label text-[12px] font-medium text-light-on-surface dark:text-dark-on-surface"
                 >
-                  Password (scrypt hashed)
+                  Password
                 </label>
                 <div className="relative flex items-center">
                   <input
@@ -308,7 +308,7 @@ export function AuthPage() {
           {/* Security Trust Footer */}
           <footer className="pt-4 border-t border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
             <Icon name="verified_user" className="text-[16px] text-light-success dark:text-dark-success" />
-            <span className="font-mono text-[12px]">Session Auth · scrypt · Parameterized SQLite</span>
+            <span className="font-mono text-[12px]">Encrypted Sessions · Private Per-User Ledger</span>
           </footer>
         </section>
       </main>

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Icon } from '../components/Icon';
 import { useFinance } from '../context/FinanceContext';
+import { apiFetch } from '../lib/api';
 import { formatINR, formatShortDate } from '../lib/format';
 import type { ChatMessage, SuggestedTransaction } from '../types/finance';
 
@@ -49,50 +50,42 @@ export function AiAssistantPage() {
     setLoading(true);
     setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
 
-    try {
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'RupeesRoute',
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          message: trimmed,
-          ledgerSummary: ledgerSummaryForAI(),
-          history,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to reach AI Financial Companion.');
-      }
+    const res = await apiFetch<{
+      reply?: string;
+      metrics?: ChatMessage['metrics'];
+      suggestedTransaction?: SuggestedTransaction | null;
+    }>('/api/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        message: trimmed,
+        ledgerSummary: ledgerSummaryForAI(),
+        history,
+      }),
+    });
 
-      const aiMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: data.reply || 'I reviewed your ledger.',
-        timestamp: new Date().toISOString(),
-        metrics: Array.isArray(data.metrics) ? data.metrics.slice(0, 2) : undefined,
-        suggestedTransaction: data.suggestedTransaction ?? null,
-      };
-      setChatMessages((prev) => [...prev, aiMsg]);
-    } catch (err) {
+    if (!res.ok) {
       const errMsg: ChatMessage = {
         id: `e-${Date.now()}`,
         role: 'assistant',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'An error occurred while contacting Gemini. Please try again.',
+        text: res.error || 'Unable to reach AI Financial Companion.',
         timestamp: new Date().toISOString(),
         error: true,
       };
       setChatMessages((prev) => [...prev, errMsg]);
-    } finally {
-      setLoading(false);
-      setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
+    } else {
+      const aiMsg: ChatMessage = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        text: res.data.reply || 'I reviewed your ledger.',
+        timestamp: new Date().toISOString(),
+        metrics: Array.isArray(res.data.metrics) ? res.data.metrics.slice(0, 2) : undefined,
+        suggestedTransaction: res.data.suggestedTransaction ?? null,
+      };
+      setChatMessages((prev) => [...prev, aiMsg]);
     }
+
+    setLoading(false);
+    setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
   };
 
   const handleSubmit = (e: FormEvent) => {

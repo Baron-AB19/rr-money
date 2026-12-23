@@ -193,93 +193,104 @@ async function startServer() {
 
   // --- Authentication Endpoints ---
   app.post('/api/auth/register', (req: Request, res: Response) => {
-    if (!verifyCsrf(req)) {
-      res.status(403).json({ error: 'Cross-origin request blocked.' });
-      return;
-    }
-    const ip = req.ip || 'unknown';
-    if (!checkAuthRateLimit(ip)) {
-      res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
-      return;
-    }
+    try {
+      if (!verifyCsrf(req)) {
+        res.status(403).json({ error: 'Cross-origin request blocked. Please refresh the page and try again.' });
+        return;
+      }
+      const ip = req.ip || 'unknown';
+      if (!checkAuthRateLimit(ip)) {
+        res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
+        return;
+      }
 
-    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 100) : '';
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 150) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const defaultMode: 'pro' | 'student' =
-      req.body?.defaultMode === 'student' ? 'student' : 'pro';
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 100) : '';
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 150) : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const defaultMode: 'pro' | 'student' =
+        req.body?.defaultMode === 'student' ? 'student' : 'pro';
 
-    if (!name) {
-      res.status(400).json({ error: 'Please enter your full name.' });
-      return;
+      if (!name) {
+        res.status(400).json({ error: 'Please enter your full name.' });
+        return;
+      }
+      if (!EMAIL_RE.test(email)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      if (password.length < 8) {
+        res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+        return;
+      }
+
+      const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string } | undefined;
+      if (existing) {
+        res.status(409).json({ error: 'An account already exists with this email. Switch to Sign In.' });
+        return;
+      }
+
+      const id = makeId('usr');
+      const initials = makeInitials(name);
+      const { hash, salt } = hashPassword(password);
+      const nowIso = new Date().toISOString();
+
+      db.prepare(
+        `INSERT INTO users (id, name, email, initials, password_hash, password_salt, default_mode, streak_days, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+      ).run(id, name, email, initials, hash, salt, defaultMode, nowIso, nowIso);
+
+      const token = createSession(id);
+      setSessionCookie(res, token);
+      res.status(201).json({
+        user: toPublicUser({ id, name, email, initials, default_mode: defaultMode, streak_days: 0 }),
+        token,
+        isNewUser: true,
+      });
+    } catch (err) {
+      console.error('Register error:', err);
+      res.status(500).json({ error: 'Could not create account right now. Please try again.' });
     }
-    if (!EMAIL_RE.test(email)) {
-      res.status(400).json({ error: 'Please enter a valid email address.' });
-      return;
-    }
-    if (password.length < 8) {
-      res.status(400).json({ error: 'Password must be at least 8 characters long.' });
-      return;
-    }
-
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string } | undefined;
-    if (existing) {
-      res.status(409).json({ error: 'An account already exists with this email. Switch to Sign In.' });
-      return;
-    }
-
-    const id = makeId('usr');
-    const initials = makeInitials(name);
-    const { hash, salt } = hashPassword(password);
-    const nowIso = new Date().toISOString();
-
-    db.prepare(
-      `INSERT INTO users (id, name, email, initials, password_hash, password_salt, default_mode, streak_days, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
-    ).run(id, name, email, initials, hash, salt, defaultMode, nowIso, nowIso);
-
-    const token = createSession(id);
-    setSessionCookie(res, token);
-    res.status(201).json({
-      user: toPublicUser({ id, name, email, initials, default_mode: defaultMode, streak_days: 0 }),
-      isNewUser: true,
-    });
   });
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    if (!verifyCsrf(req)) {
-      res.status(403).json({ error: 'Cross-origin request blocked.' });
-      return;
+    try {
+      if (!verifyCsrf(req)) {
+        res.status(403).json({ error: 'Cross-origin request blocked. Please refresh the page and try again.' });
+        return;
+      }
+      const ip = req.ip || 'unknown';
+      if (!checkAuthRateLimit(ip)) {
+        res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
+        return;
+      }
+
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 150) : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+      if (!EMAIL_RE.test(email) || !password) {
+        res.status(400).json({ error: 'Please enter a valid email address and password.' });
+        return;
+      }
+
+      const row = db
+        .prepare(
+          `SELECT id, name, email, initials, password_hash, password_salt, default_mode, streak_days
+           FROM users WHERE email = ?`
+        )
+        .get(email) as (DbUserRow & { password_hash: string; password_salt: string }) | undefined;
+
+      if (!row || !verifyPassword(password, row.password_hash, row.password_salt)) {
+        res.status(401).json({ error: 'Incorrect email or password.' });
+        return;
+      }
+
+      const token = createSession(row.id);
+      setSessionCookie(res, token);
+      res.json({ user: toPublicUser(row), token, isNewUser: false });
+    } catch (err) {
+      console.error('Login error:', err);
+      res.status(500).json({ error: 'Could not sign in right now. Please try again.' });
     }
-    const ip = req.ip || 'unknown';
-    if (!checkAuthRateLimit(ip)) {
-      res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });
-      return;
-    }
-
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 150) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!EMAIL_RE.test(email) || !password) {
-      res.status(400).json({ error: 'Please enter a valid email address and password.' });
-      return;
-    }
-
-    const row = db
-      .prepare(
-        `SELECT id, name, email, initials, password_hash, password_salt, default_mode, streak_days
-         FROM users WHERE email = ?`
-      )
-      .get(email) as (DbUserRow & { password_hash: string; password_salt: string }) | undefined;
-
-    if (!row || !verifyPassword(password, row.password_hash, row.password_salt)) {
-      res.status(401).json({ error: 'Incorrect email or password.' });
-      return;
-    }
-
-    const token = createSession(row.id);
-    setSessionCookie(res, token);
-    res.json({ user: toPublicUser(row), isNewUser: false });
   });
 
   app.post('/api/auth/logout', (req: Request, res: Response) => {
@@ -762,6 +773,19 @@ async function startServer() {
     } catch (err) {
       const payload = getApiErrorPayload(err);
       res.status(payload.status).json({ error: payload.message });
+    }
+  });
+
+  // Ensure unknown API routes always respond with JSON rather than HTML SPA fallback
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Ensure unexpected server errors always respond with JSON
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('Unhandled server error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Unexpected server error. Please try again.' });
     }
   });
 

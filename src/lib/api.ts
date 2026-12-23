@@ -1,10 +1,22 @@
+// In-memory session token fallback for browsers/iframes that restrict third-party cookies.
+// Never persisted in localStorage or sessionStorage.
+let memorySessionToken: string | null = null;
+
+export function setSessionToken(token: string | null): void {
+  memorySessionToken = token;
+}
+
 export async function apiFetch<T = unknown>(
   url: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  attempt = 0
 ): Promise<{ ok: boolean; status: number; data: T; error?: string }> {
   const headers = new Headers(options.headers);
   if (!headers.has('X-Requested-With')) {
     headers.set('X-Requested-With', 'RupeesRoute');
+  }
+  if (memorySessionToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${memorySessionToken}`);
   }
   if (options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -16,8 +28,43 @@ export async function apiFetch<T = unknown>(
       headers,
       credentials: 'include',
     });
+
+    if ([502, 503, 504].includes(res.status) && attempt < 1) {
+      await new Promise((r) => setTimeout(r, 700));
+      return apiFetch<T>(url, options, attempt + 1);
+    }
+
+    const contentType = res.headers.get('content-type') || '';
     const text = await res.text();
-    const data = (text ? JSON.parse(text) : {}) as T & { error?: string };
+    let data = {} as T & { error?: string };
+
+    if (text && contentType.includes('application/json')) {
+      try {
+        data = JSON.parse(text) as T & { error?: string };
+      } catch {
+        return {
+          ok: false,
+          status: res.status,
+          data: {} as T,
+          error: `Received invalid JSON from server (${res.status}). Please retry.`,
+        };
+      }
+    } else if (text && !res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        data: {} as T,
+        error: `Server is restarting or unavailable (${res.status}). Please wait a moment and try again.`,
+      };
+    } else if (text && res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        data: {} as T,
+        error: 'Backend API is not responding with JSON yet. Please refresh in a few seconds.',
+      };
+    }
+
     if (!res.ok) {
       return {
         ok: false,
@@ -27,12 +74,17 @@ export async function apiFetch<T = unknown>(
       };
     }
     return { ok: true, status: res.status, data };
-  } catch {
+  } catch (err) {
+    if (attempt < 1) {
+      await new Promise((r) => setTimeout(r, 700));
+      return apiFetch<T>(url, options, attempt + 1);
+    }
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
     return {
       ok: false,
       status: 0,
       data: {} as T,
-      error: 'Unable to reach the server. Please try again.',
+      error: `Unable to reach the server${detail}. Please refresh and try again.`,
     };
   }
 }

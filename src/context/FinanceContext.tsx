@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, setSessionToken } from '../lib/api';
 import { formatINR } from '../lib/format';
 import type {
   BudgetLimit,
@@ -203,6 +203,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setDataLoading(false);
       if (!res.ok) {
         if (res.status === 401) {
+          setSessionToken(null);
           resetClientWorkspace();
           setRoute('auth');
           return false;
@@ -264,12 +265,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (!cleanEmail || !password) {
       return { ok: false, error: 'Please enter both your email address and password.' };
     }
-    const res = await apiFetch<{ user: ApiUser; isNewUser?: boolean }>('/api/auth/login', {
+    const res = await apiFetch<{ user: ApiUser; token?: string; isNewUser?: boolean }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email: cleanEmail, password }),
     });
     if (!res.ok) {
       return { ok: false, error: res.error || 'Incorrect email or password.' };
+    }
+    if (res.data.token) {
+      setSessionToken(res.data.token);
     }
     await loadWorkspace(false);
     setRoute('dashboard');
@@ -293,12 +297,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (password.length < 8) {
       return { ok: false, error: 'Password must be at least 8 characters long.' };
     }
-    const res = await apiFetch<{ user: ApiUser; isNewUser?: boolean }>('/api/auth/register', {
+    const res = await apiFetch<{ user: ApiUser; token?: string; isNewUser?: boolean }>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({ name: cleanName, email: cleanEmail, password, defaultMode }),
     });
     if (!res.ok) {
       return { ok: false, error: res.error || 'Unable to create account.' };
+    }
+    if (res.data.token) {
+      setSessionToken(res.data.token);
     }
     applyWorkspace(
       {
@@ -316,6 +323,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const signOut = async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' });
+    setSessionToken(null);
     resetClientWorkspace();
     setRoute('auth');
   };
