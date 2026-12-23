@@ -6,11 +6,19 @@ export function setSessionToken(token: string | null): void {
   memorySessionToken = token;
 }
 
+export interface ApiResult<T = unknown> {
+  ok: boolean;
+  status: number;
+  data: T;
+  error?: string;
+  apiUnavailable?: boolean;
+}
+
 export async function apiFetch<T = unknown>(
   url: string,
   options: RequestInit = {},
   attempt = 0
-): Promise<{ ok: boolean; status: number; data: T; error?: string }> {
+): Promise<ApiResult<T>> {
   const headers = new Headers(options.headers);
   if (!headers.has('X-Requested-With')) {
     headers.set('X-Requested-With', 'RupeesRoute');
@@ -30,7 +38,7 @@ export async function apiFetch<T = unknown>(
     });
 
     if ([502, 503, 504].includes(res.status) && attempt < 1) {
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 400));
       return apiFetch<T>(url, options, attempt + 1);
     }
 
@@ -46,7 +54,8 @@ export async function apiFetch<T = unknown>(
           ok: false,
           status: res.status,
           data: {} as T,
-          error: `Received invalid JSON from server (${res.status}). Please retry.`,
+          error: `Received invalid JSON from server (${res.status}).`,
+          apiUnavailable: true,
         };
       }
     } else if (text && !res.ok) {
@@ -54,14 +63,24 @@ export async function apiFetch<T = unknown>(
         ok: false,
         status: res.status,
         data: {} as T,
-        error: `Server is restarting or unavailable (${res.status}). Please wait a moment and try again.`,
+        error: `Backend API unavailable (${res.status}).`,
+        apiUnavailable: true,
       };
     } else if (text && res.ok) {
       return {
         ok: false,
         status: res.status,
         data: {} as T,
-        error: 'Backend API is not responding with JSON yet. Please refresh in a few seconds.',
+        error: 'Backend API returned HTML instead of JSON.',
+        apiUnavailable: true,
+      };
+    } else if (!text && !res.ok) {
+      return {
+        ok: false,
+        status: res.status,
+        data: {} as T,
+        error: `Backend API unavailable (${res.status}).`,
+        apiUnavailable: res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504,
       };
     }
 
@@ -76,7 +95,7 @@ export async function apiFetch<T = unknown>(
     return { ok: true, status: res.status, data };
   } catch (err) {
     if (attempt < 1) {
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 400));
       return apiFetch<T>(url, options, attempt + 1);
     }
     const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
@@ -84,7 +103,8 @@ export async function apiFetch<T = unknown>(
       ok: false,
       status: 0,
       data: {} as T,
-      error: `Unable to reach the server${detail}. Please refresh and try again.`,
+      error: `Unable to reach the server${detail}.`,
+      apiUnavailable: true,
     };
   }
 }

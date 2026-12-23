@@ -1,6 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { apiFetch, setSessionToken } from '../lib/api';
 import { formatINR } from '../lib/format';
+import {
+  clearActiveLocalUser,
+  getActiveLocalUser,
+  loginLocalAccount,
+  makeLocalId,
+  readLocalWorkspace,
+  registerLocalAccount,
+  updateLocalUserProfile,
+  writeLocalWorkspace,
+} from '../lib/localStore';
 import type {
   BudgetLimit,
   CategoryName,
@@ -125,6 +135,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const todayIso = useMemo(() => getTodayIso(), []);
   const currentMonthIso = useMemo(() => getCurrentMonthIso(), []);
 
+  const backendRef = useRef<'server' | 'local'>('server');
+  const activeUserIdRef = useRef<string | null>(null);
+
   const [route, setRoute] = useState<RouteId>('dashboard');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -164,7 +177,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const clearToastError = useCallback(() => setToastError(null), []);
 
+  const persistLocalSnapshot = useCallback(
+    (patch: {
+      transactions?: Transaction[];
+      budgets?: BudgetLimit[];
+      goals?: SavingsGoal[];
+      recurringBills?: RecurringBill[];
+    }) => {
+      const uid = activeUserIdRef.current;
+      if (backendRef.current !== 'local' || !uid) return;
+      const current = readLocalWorkspace(uid);
+      writeLocalWorkspace(uid, {
+        transactions: patch.transactions ?? current.transactions,
+        budgets: patch.budgets ?? current.budgets,
+        goals: patch.goals ?? current.goals,
+        recurringBills: patch.recurringBills ?? current.recurringBills,
+      });
+    },
+    []
+  );
+
   const resetClientWorkspace = useCallback(() => {
+    activeUserIdRef.current = null;
     setUser(null);
     setIsNewUser(false);
     setAllTransactions([]);
@@ -178,6 +212,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const applyWorkspace = useCallback((payload: WorkspaceResponse, markNew = false) => {
     const u = payload.user;
+    activeUserIdRef.current = u.id;
     setUser({
       name: u.name,
       email: u.email,
@@ -195,7 +230,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setChatMessages(makeWelcomeChat(u.name));
   }, []);
 
-  const loadWorkspace = useCallback(
+  const loadServerWorkspace = useCallback(
     async (markNew = false) => {
       setDataLoading(true);
       setToastError(null);
@@ -208,6 +243,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           setRoute('auth');
           return false;
         }
+        if (res.apiUnavailable) {
+          backendRef.current = 'local';
+          return false;
+        }
         setToastError(res.error || 'Could not load your saved data.');
         return false;
       }
@@ -217,18 +256,35 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [applyWorkspace, resetClientWorkspace]
   );
 
-  // Check active server session on startup
+  // Detect whether Express + SQLite backend is reachable; seamlessly fall back to per-user local store on static hosts
   useEffect(() => {
     let active = true;
     void (async () => {
-      const res = await apiFetch<WorkspaceResponse>('/api/data');
+      const health = await apiFetch<{ ok?: boolean; auth?: string }>('/api/health');
       if (!active) return;
-      if (res.ok && res.data?.user) {
-        applyWorkspace(res.data, false);
-        setRoute((prev) => (prev === 'auth' ? 'dashboard' : prev));
+
+      if (health.ok && health.data?.ok && health.data?.auth === 'sqlite') {
+        backendRef.current = 'server';
+        const res = await apiFetch<WorkspaceResponse>('/api/data');
+        if (!active) return;
+        if (res.ok && res.data?.user) {
+          applyWorkspace(res.data, false);
+          setRoute((prev) => (prev === 'auth' ? 'dashboard' : prev));
+        } else {
+          resetClientWorkspace();
+          setRoute('auth');
+        }
       } else {
-        resetClientWorkspace();
-        setRoute('auth');
+        backendRef.current = 'local';
+        const localUser = getActiveLocalUser();
+        if (localUser) {
+          const data = readLocalWorkspace(localUser.id);
+          applyWorkspace({ user: localUser, ...data }, false);
+          setRoute((prev) => (prev === 'auth' ? 'dashboard' : prev));
+        } else {
+          resetClientWorkspace();
+          setRoute('auth');
+        }
       }
       setAuthReady(true);
     })();
@@ -242,12 +298,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const setMode = useCallback(
     (nextMode: TrackingMode) => {
       setModeState(nextMode);
-      if (!user) return;
+      if (!user || !activeUserIdRef.current) return;
+      if (backendRef.current === 'local') {
+        updateLocalUserProfile(activeUserIdRef.current, { defaultMode: nextMode });
+        return;
+      }
       void apiFetch('/api/user', {
         method: 'PATCH',
         body: JSON.stringify({ defaultMode: nextMode }),
       }).then((res) => {
-        if (!res.ok && res.error) setToastError(res.error);
+        if (!res.ok && !res.apiUnavailable && res.error) setToastError(res.error);
       });
     },
     [user]
@@ -265,17 +325,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (!cleanEmail || !password) {
       return { ok: false, error: 'Please enter both your email address and password.' };
     }
-    const res = await apiFetch<{ user: ApiUser; token?: string; isNewUser?: boolean }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email: cleanEmail, password }),
-    });
-    if (!res.ok) {
-      return { ok: false, error: res.error || 'Incorrect email or password.' };
+
+    if (backendRef.current === 'server') {
+      const res = await apiFetch<{ user: ApiUser; token?: string }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
+      if (res.ok && res.data?.user) {
+        if (res.data.token) setSessionToken(res.data.token);
+        await loadServerWorkspace(false);
+        setRoute('dashboard');
+        return { ok: true };
+      }
+      if (!res.apiUnavailable) {
+        return { ok: false, error: res.error || 'Incorrect email or password.' };
+      }
+      backendRef.current = 'local';
     }
-    if (res.data.token) {
-      setSessionToken(res.data.token);
-    }
-    await loadWorkspace(false);
+
+    const localRes = await loginLocalAccount(cleanEmail, password);
+    if (!localRes.ok) return { ok: false, error: localRes.error };
+    const workspace = readLocalWorkspace(localRes.user.id);
+    applyWorkspace({ user: localRes.user, ...workspace }, false);
     setRoute('dashboard');
     return { ok: true };
   };
@@ -297,24 +368,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (password.length < 8) {
       return { ok: false, error: 'Password must be at least 8 characters long.' };
     }
-    const res = await apiFetch<{ user: ApiUser; token?: string; isNewUser?: boolean }>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ name: cleanName, email: cleanEmail, password, defaultMode }),
-    });
-    if (!res.ok) {
-      return { ok: false, error: res.error || 'Unable to create account.' };
+
+    if (backendRef.current === 'server') {
+      const res = await apiFetch<{ user: ApiUser; token?: string }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name: cleanName, email: cleanEmail, password, defaultMode }),
+      });
+      if (res.ok && res.data?.user) {
+        if (res.data.token) setSessionToken(res.data.token);
+        applyWorkspace(
+          { user: res.data.user, transactions: [], budgets: [], goals: [], recurringBills: [] },
+          true
+        );
+        setRoute('dashboard');
+        return { ok: true };
+      }
+      if (!res.apiUnavailable) {
+        return { ok: false, error: res.error || 'Unable to create account.' };
+      }
+      backendRef.current = 'local';
     }
-    if (res.data.token) {
-      setSessionToken(res.data.token);
-    }
+
+    const localRes = await registerLocalAccount(cleanName, cleanEmail, password, defaultMode);
+    if (!localRes.ok) return { ok: false, error: localRes.error };
     applyWorkspace(
-      {
-        user: res.data.user,
-        transactions: [],
-        budgets: [],
-        goals: [],
-        recurringBills: [],
-      },
+      { user: localRes.user, transactions: [], budgets: [], goals: [], recurringBills: [] },
       true
     );
     setRoute('dashboard');
@@ -322,8 +400,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
+    if (backendRef.current === 'server') {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    }
     setSessionToken(null);
+    clearActiveLocalUser();
     resetClientWorkspace();
     setRoute('auth');
   };
@@ -427,6 +508,29 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const addTransaction = async (tx: Omit<Transaction, 'id' | 'mode'>): Promise<Transaction | null> => {
     if (!user) return null;
+    if (backendRef.current === 'local') {
+      const cleanMerchant = tx.merchant.trim().slice(0, 100);
+      const cleanAmount = Math.round(Math.min(100000000, Math.max(0.01, Number(tx.amount))) * 100) / 100;
+      if (!cleanMerchant || !Number.isFinite(cleanAmount)) return null;
+      const created: Transaction = {
+        id: makeLocalId('tx'),
+        merchant: cleanMerchant,
+        category: tx.category,
+        type: tx.type,
+        amount: cleanAmount,
+        date: tx.date,
+        mode,
+        ...(tx.note?.trim() ? { note: tx.note.trim().slice(0, 200) } : {}),
+      };
+      setAllTransactions((prev) => {
+        const next = [created, ...prev];
+        persistLocalSnapshot({ transactions: next });
+        return next;
+      });
+      setIsNewUser(false);
+      return created;
+    }
+
     const res = await apiFetch<{ transaction: Transaction }>('/api/transactions', {
       method: 'POST',
       body: JSON.stringify({ ...tx, mode }),
@@ -443,6 +547,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const deleteTransaction = async (id: string) => {
     if (!user) return;
+    if (backendRef.current === 'local') {
+      setAllTransactions((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        persistLocalSnapshot({ transactions: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch(`/api/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok) {
       setToastError(res.error || 'Could not delete transaction.');
@@ -453,9 +565,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const updateBudgetLimit = async (category: CategoryName, limitAmount: number) => {
     if (!user) return;
+    const safeLimit = Math.round(Math.min(100000000, Math.max(0, Number(limitAmount))));
+    if (backendRef.current === 'local') {
+      const saved: BudgetLimit = { category, limit: safeLimit, mode };
+      setAllBudgets((prev) => {
+        const idx = prev.findIndex((b) => b.mode === saved.mode && b.category === saved.category);
+        const next = idx === -1 ? [...prev, saved] : prev.map((b, i) => (i === idx ? saved : b));
+        persistLocalSnapshot({ budgets: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch<{ budget: BudgetLimit }>('/api/budgets', {
       method: 'PUT',
-      body: JSON.stringify({ category, limit: limitAmount, mode }),
+      body: JSON.stringify({ category, limit: safeLimit, mode }),
     });
     if (!res.ok || !res.data?.budget) {
       setToastError(res.error || 'Could not save budget.');
@@ -471,6 +594,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const addGoal = async (goal: Omit<SavingsGoal, 'id' | 'mode'>) => {
     if (!user) return;
+    if (backendRef.current === 'local') {
+      const cleanTitle = goal.title.trim().slice(0, 80);
+      const safeTarget = Math.round(Math.min(100000000, Math.max(1, Number(goal.target))));
+      const safeSaved = Math.min(safeTarget, Math.max(0, Math.round(Number(goal.saved) || 0)));
+      if (!cleanTitle) return;
+      const created: SavingsGoal = {
+        id: makeLocalId('goal'),
+        title: cleanTitle,
+        saved: safeSaved,
+        target: safeTarget,
+        deadline: goal.deadline,
+        mode,
+      };
+      setAllGoals((prev) => {
+        const next = [...prev, created];
+        persistLocalSnapshot({ goals: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch<{ goal: SavingsGoal }>('/api/goals', {
       method: 'POST',
       body: JSON.stringify({ ...goal, mode }),
@@ -487,6 +630,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     const existingGoal = allGoals.find((g) => g.id === id);
     if (!existingGoal) return;
     const nextSaved = Math.min(existingGoal.target, existingGoal.saved + Math.max(0, Math.round(amount)));
+    if (backendRef.current === 'local') {
+      setAllGoals((prev) => {
+        const next = prev.map((g) => (g.id === id ? { ...g, saved: nextSaved } : g));
+        persistLocalSnapshot({ goals: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch<{ goal: SavingsGoal }>(`/api/goals/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify({ saved: nextSaved }),
@@ -500,6 +651,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const deleteGoal = async (id: string) => {
     if (!user) return;
+    if (backendRef.current === 'local') {
+      setAllGoals((prev) => {
+        const next = prev.filter((g) => g.id !== id);
+        persistLocalSnapshot({ goals: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok) {
       setToastError(res.error || 'Could not delete goal.');
@@ -510,6 +669,30 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const addRecurringBill = async (bill: Omit<RecurringBill, 'id' | 'mode'>) => {
     if (!user) return;
+    if (backendRef.current === 'local') {
+      const cleanName = bill.name.trim().slice(0, 80);
+      const safeAmount = Math.round(Math.min(100000000, Math.max(1, Number(bill.amount))) * 100) / 100;
+      const dueDay = Math.min(31, Math.max(1, Math.round(Number(bill.dueDay) || 1)));
+      if (!cleanName) return;
+      const created: RecurringBill = {
+        id: makeLocalId('rec'),
+        name: cleanName,
+        amount: safeAmount,
+        dueDay,
+        nextDueDate: bill.nextDueDate,
+        cycle: bill.cycle,
+        category: bill.category,
+        reminder: Boolean(bill.reminder),
+        status: bill.status,
+        mode,
+      };
+      setAllRecurring((prev) => {
+        const next = [...prev, created];
+        persistLocalSnapshot({ recurringBills: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch<{ bill: RecurringBill }>('/api/recurring', {
       method: 'POST',
       body: JSON.stringify({ ...bill, mode }),
@@ -525,7 +708,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (!user) return;
     const target = allRecurring.find((r) => r.id === id);
     if (!target) return;
-    const nextStatus = target.status === 'active' ? 'paused' : 'active';
+    const nextStatus: 'active' | 'paused' = target.status === 'active' ? 'paused' : 'active';
+    if (backendRef.current === 'local') {
+      setAllRecurring((prev) => {
+        const next = prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r));
+        persistLocalSnapshot({ recurringBills: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch<{ bill: RecurringBill }>(`/api/recurring/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify({ status: nextStatus }),
@@ -541,9 +732,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (!user) return;
     const target = allRecurring.find((r) => r.id === id);
     if (!target) return;
+    const nextReminder = !target.reminder;
+    if (backendRef.current === 'local') {
+      setAllRecurring((prev) => {
+        const next = prev.map((r) => (r.id === id ? { ...r, reminder: nextReminder } : r));
+        persistLocalSnapshot({ recurringBills: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch<{ bill: RecurringBill }>(`/api/recurring/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify({ reminder: !target.reminder }),
+      body: JSON.stringify({ reminder: nextReminder }),
     });
     if (!res.ok || !res.data?.bill) {
       setToastError(res.error || 'Could not update bill reminder.');
@@ -554,6 +754,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const deleteRecurringBill = async (id: string) => {
     if (!user) return;
+    if (backendRef.current === 'local') {
+      setAllRecurring((prev) => {
+        const next = prev.filter((r) => r.id !== id);
+        persistLocalSnapshot({ recurringBills: next });
+        return next;
+      });
+      return;
+    }
     const res = await apiFetch(`/api/recurring/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!res.ok) {
       setToastError(res.error || 'Could not remove recurring bill.');
@@ -563,8 +771,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   };
 
   const incrementStreak = async () => {
-    if (!user) return;
+    if (!user || !activeUserIdRef.current) return;
     const next = Math.min(3650, streakDays + 1);
+    if (backendRef.current === 'local') {
+      updateLocalUserProfile(activeUserIdRef.current, { streakDays: next });
+      setStreakDays(next);
+      return;
+    }
     const res = await apiFetch<{ user: ApiUser }>('/api/user', {
       method: 'PATCH',
       body: JSON.stringify({ streakDays: next }),
