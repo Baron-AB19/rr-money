@@ -1,0 +1,366 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Financial Assistant — Rupees Route</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3fae0a8eb8de599c===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#1F0856',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#34236B',
+        'light-on-primary-container': '#9E8DDC',
+        'light-secondary': '#7B580D',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FDCD79',
+        'light-on-secondary-container': '#785509',
+        'light-tertiary': '#2D1600',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#4B2800',
+        'light-on-tertiary-container': '#C38E5C',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD5',
+        'light-on-error-container': '#930009',
+        'light-background': '#FDF8FF',
+        'light-on-background': '#1C1A24',
+        'light-surface': '#FDF8FF',
+        'light-surface-dim': '#DDD8E5',
+        'light-surface-bright': '#FDF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F7F1FF',
+        'light-surface-container': '#F1ECF9',
+        'light-surface-container-high': '#EBE6F3',
+        'light-surface-container-highest': '#E6E0ED',
+        'light-on-surface': '#1C1A24',
+        'light-surface-variant': '#E6E0EE',
+        'light-on-surface-variant': '#484550',
+        'light-outline': '#797581',
+        'light-outline-variant': '#CAC4D2',
+        'light-inverse-surface': '#312F39',
+        'light-inverse-on-surface': '#F4EEFC',
+        'light-inverse-primary': '#CCBDFF',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#9B4500',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBCA',
+        'light-on-warning-container': '#331200',
+        'dark-primary': '#CCBDFF',
+        'dark-on-primary': '#34236B',
+        'dark-primary-container': '#34236B',
+        'dark-on-primary-container': '#9E8DDC',
+        'dark-secondary': '#EEBF6D',
+        'dark-on-secondary': '#422D00',
+        'dark-secondary-container': '#6D4D00',
+        'dark-on-secondary-container': '#EDBF6D',
+        'dark-tertiary': '#F5BB85',
+        'dark-on-tertiary': '#4B2800',
+        'dark-tertiary-container': '#4B2800',
+        'dark-on-tertiary-container': '#C38E5C',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690004',
+        'dark-error-container': '#930009',
+        'dark-on-error-container': '#FFDAD5',
+        'dark-background': '#14121B',
+        'dark-on-background': '#E6E0ED',
+        'dark-surface': '#14121B',
+        'dark-surface-dim': '#14121B',
+        'dark-surface-bright': '#3A3842',
+        'dark-surface-container-lowest': '#0F0D16',
+        'dark-surface-container-low': '#1C1A24',
+        'dark-surface-container': '#201E28',
+        'dark-surface-container-high': '#2B2932',
+        'dark-surface-container-highest': '#36333D',
+        'dark-on-surface': '#E6E0ED',
+        'dark-surface-variant': '#484550',
+        'dark-on-surface-variant': '#CAC4D2',
+        'dark-outline': '#938F9B',
+        'dark-outline-variant': '#484550',
+        'dark-inverse-surface': '#E6E0ED',
+        'dark-inverse-on-surface': '#312F39',
+        'dark-inverse-primary': '#63539D',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB68E',
+        'dark-on-warning': '#532200',
+        'dark-warning-container': '#763300',
+        'dark-on-warning-container': '#FFDBCA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '6px',
+        'lg': '8px',
+        'xl': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body min-h-screen antialiased">
+  <div class="min-h-screen flex flex-col">
+    <!-- Shared Desktop App Shell Header (Verbatim Parity) -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant">
+      <div class="max-w-7xl mx-auto px-page-margin h-16 flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-xl">
+          <a href="../dashboard-desktop/DashboardDesktop.html" class="flex items-center gap-gutter-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-light-primary">
+            <span class="w-8 h-8 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[20px]">currency_rupee</span>
+            </span>
+            <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface dark:text-dark-on-surface">Rupees Route</span>
+          </a>
+
+          <nav aria-label="Primary" class="hidden md:flex items-center gap-gutter-xs">
+            <a href="../dashboard-desktop/DashboardDesktop.html" class="px-gutter-md py-gutter-sm rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container font-label text-label-lg transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Dashboard</span>
+            </a>
+            <a href="../dashboard-desktop/DashboardDesktop.html#transactions" class="px-gutter-md py-gutter-sm rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container font-label text-label-lg transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Transactions</span>
+            </a>
+            <a href="../dashboard-desktop/DashboardDesktop.html#budgets" class="px-gutter-md py-gutter-sm rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container font-label text-label-lg transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Budgets</span>
+            </a>
+            <a href="../dashboard-desktop/DashboardDesktop.html#goals" class="px-gutter-md py-gutter-sm rounded-sm text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container font-label text-label-lg transition-colors duration-state-change">
+              <span data-design-text-token="label-lg">Goals &amp; Calendar</span>
+            </a>
+            <a href="#" aria-current="page" class="px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container dark:bg-dark-surface-container-high text-light-primary dark:text-dark-primary font-label text-label-lg inline-flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[16px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">auto_awesome</span>
+              <span data-design-text-token="label-lg">AI Assistant</span>
+            </a>
+          </nav>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <button id="ai-pocket-btn" type="button" aria-pressed="false" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[16px] text-light-primary dark:text-dark-primary" aria-hidden="true">school</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Pocket Money Mode: Off</span>
+          </button>
+
+          <button id="ai-theme-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle light and dark theme" class="inline-flex items-center justify-center w-9 h-9 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant transition-colors duration-state-change hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high">
+            <span id="ai-theme-icon" class="material-symbols-outlined text-[20px]">dark_mode</span>
+          </button>
+
+          <div class="hidden sm:flex items-center gap-gutter-sm pl-gutter-sm border-l border-light-outline-variant dark:border-dark-outline-variant">
+            <span class="w-8 h-8 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center font-label text-label-sm">
+              <span data-design-text-token="label-sm">AM</span>
+            </span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">Aarav · Pro</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main AI Companion Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-page-margin py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      <!-- Left 8 Cols: Conversational Financial Assistant -->
+      <section class="lg:col-span-8 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-lg">
+        <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm pb-gutter-md border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div>
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">AI Financial Companion</h1>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Powered by Gemini · Educational insights from your recorded ₹ ledger</p>
+          </div>
+          <span class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface-variant dark:text-dark-on-surface-variant border border-light-outline-variant dark:border-dark-outline-variant">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">info</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Educational · Not financial advice</span>
+          </span>
+        </header>
+
+        <!-- Quick-Ask Prompts -->
+        <div class="flex flex-wrap gap-gutter-sm">
+          <button type="button" class="quick-ask px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Where did most of my money go this month?</span>
+          </button>
+          <button type="button" class="quick-ask px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Am I within my monthly budget?</span>
+          </button>
+          <button type="button" class="quick-ask px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary dark:hover:border-dark-primary transition-colors duration-state-change">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Summarize my spending this week</span>
+          </button>
+        </div>
+
+        <!-- Chat Thread -->
+        <div id="chat-thread" class="flex flex-col gap-gutter-md">
+          <!-- User Query -->
+          <div class="self-end max-w-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary rounded p-gutter-md">
+            <p data-design-text-token="body-md" class="font-body text-body-md">Where did most of my money go this month, and how much can I save?</p>
+          </div>
+
+          <!-- AI Response -->
+          <div class="self-start max-w-2xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+            <div class="flex items-center gap-gutter-xs text-light-primary dark:text-dark-primary">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">auto_awesome</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm">Rupees Route AI · Dec 1–23 Analysis</span>
+            </div>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty">
+              Your largest category in December is <strong class="font-semibold">Food &amp; Dining (₹6,560 · 20.2% of expenses)</strong>, followed by Shopping &amp; Tech (₹4,200). At your current pace, you are projected to save <strong class="font-semibold tabular-nums">₹43,800</strong> this month.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm pt-gutter-xs">
+              <div class="p-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Suggested Food Cap</p>
+                <p data-design-text-token="mono-md" class="font-mono text-mono-md text-light-on-surface dark:text-dark-on-surface tabular-nums">₹7,500 / mo</p>
+              </div>
+              <div class="p-gutter-sm rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant">
+                <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Projected Savings</p>
+                <p data-design-text-token="mono-md" class="font-mono text-mono-md text-light-success dark:text-dark-success tabular-nums">₹43,800</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Ask Input -->
+        <div class="flex flex-col sm:flex-row gap-gutter-sm pt-gutter-md border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <label class="flex-1 relative flex items-center">
+            <span class="sr-only">Ask Rupees Route AI</span>
+            <input id="ai-chat-input" type="text" placeholder="Ask about your spending, or type &#39;Spent ₹180 on coffee&#39;..." class="w-full px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-body-md focus:border-light-primary dark:focus:border-dark-primary">
+          </label>
+          <button id="ai-send-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="px-gutter-lg py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg shrink-0">
+            <span data-design-text-token="label-lg">Ask Assistant</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Right 4 Cols: Automated AI Signals -->
+      <aside class="lg:col-span-4 flex flex-col gap-gutter-md">
+        <!-- Unusual Spending Detection -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="outlined" class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Unusual Spending</h2>
+            <span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" role="status" class="px-gutter-sm py-gutter-xs rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm tabular-nums">+34% Spike</span>
+            </span>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Food delivery orders this week totaled ₹2,140, which is 34% above your 30-day weekly average.
+          </p>
+        </article>
+
+        <!-- Spending Prediction -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="outlined" class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">December Forecast</h2>
+            <span class="material-symbols-outlined text-[18px] text-light-primary dark:text-dark-primary" aria-hidden="true">trending_up</span>
+          </div>
+          <p data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface tabular-nums">₹41,200 est. spend</p>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Based on your historical SQLite transactions and 2 upcoming recurring bills.
+          </p>
+        </article>
+
+        <!-- Subscription Analysis -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-lg flex flex-col gap-gutter-md">
+          <div>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Subscription Analysis</h2>
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary dark:text-dark-secondary">2 overlapping plans detected</p>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">
+            Two video streaming subscriptions renewed this month totaling ₹948/mo. Pausing one saves ₹5,988/yr.
+          </p>
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="w-full px-gutter-md py-gutter-sm rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-label-lg">
+            <span data-design-text-token="label-lg">Review Recurring Bills</span>
+          </button>
+        </article>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const html = document.documentElement;
+      const aiThemeBtn = document.getElementById('ai-theme-btn');
+      const aiThemeIcon = document.getElementById('ai-theme-icon');
+      const aiChatInput = document.getElementById('ai-chat-input');
+      const aiSendBtn = document.getElementById('ai-send-btn');
+      const chatThread = document.getElementById('chat-thread');
+
+      aiThemeBtn.addEventListener('click', function () {
+        const isDark = html.classList.toggle('dark');
+        aiThemeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+      });
+
+      document.querySelectorAll('.quick-ask').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          aiChatInput.value = btn.textContent.trim();
+          aiChatInput.focus();
+        });
+      });
+
+      aiSendBtn.addEventListener('click', function () {
+        const q = aiChatInput.value.trim();
+        if (!q) return;
+        const userBubble = document.createElement('div');
+        userBubble.className = 'self-end max-w-lg bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary rounded p-gutter-md';
+        userBubble.innerHTML = '<p data-design-text-token="body-md" class="font-body text-body-md">' + q.replace(/</g, '&lt;') + '</p>';
+        chatThread.appendChild(userBubble);
+        aiChatInput.value = '';
+      });
+    })();
+  </script>
+
+
+</body></html>

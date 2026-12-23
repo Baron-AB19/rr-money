@@ -1,0 +1,286 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Transactions &amp; Budgets Mobile — Rupees Route</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="3fae0a8eb8de599c===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'light-primary': '#1F0856',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#34236B',
+        'light-on-primary-container': '#9E8DDC',
+        'light-secondary': '#7B580D',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FDCD79',
+        'light-on-secondary-container': '#785509',
+        'light-tertiary': '#2D1600',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#4B2800',
+        'light-on-tertiary-container': '#C38E5C',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD5',
+        'light-on-error-container': '#930009',
+        'light-background': '#FDF8FF',
+        'light-on-background': '#1C1A24',
+        'light-surface': '#FDF8FF',
+        'light-surface-dim': '#DDD8E5',
+        'light-surface-bright': '#FDF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F7F1FF',
+        'light-surface-container': '#F1ECF9',
+        'light-surface-container-high': '#EBE6F3',
+        'light-surface-container-highest': '#E6E0ED',
+        'light-on-surface': '#1C1A24',
+        'light-surface-variant': '#E6E0EE',
+        'light-on-surface-variant': '#484550',
+        'light-outline': '#797581',
+        'light-outline-variant': '#CAC4D2',
+        'light-inverse-surface': '#312F39',
+        'light-inverse-on-surface': '#F4EEFC',
+        'light-inverse-primary': '#CCBDFF',
+        'light-success': '#006D30',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#95F8A7',
+        'light-on-success-container': '#00210A',
+        'light-warning': '#9B4500',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FFDBCA',
+        'light-on-warning-container': '#331200',
+        'dark-primary': '#CCBDFF',
+        'dark-on-primary': '#34236B',
+        'dark-primary-container': '#34236B',
+        'dark-on-primary-container': '#9E8DDC',
+        'dark-secondary': '#EEBF6D',
+        'dark-on-secondary': '#422D00',
+        'dark-secondary-container': '#6D4D00',
+        'dark-on-secondary-container': '#EDBF6D',
+        'dark-tertiary': '#F5BB85',
+        'dark-on-tertiary': '#4B2800',
+        'dark-tertiary-container': '#4B2800',
+        'dark-on-tertiary-container': '#C38E5C',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690004',
+        'dark-error-container': '#930009',
+        'dark-on-error-container': '#FFDAD5',
+        'dark-background': '#14121B',
+        'dark-on-background': '#E6E0ED',
+        'dark-surface': '#14121B',
+        'dark-surface-dim': '#14121B',
+        'dark-surface-bright': '#3A3842',
+        'dark-surface-container-lowest': '#0F0D16',
+        'dark-surface-container-low': '#1C1A24',
+        'dark-surface-container': '#201E28',
+        'dark-surface-container-high': '#2B2932',
+        'dark-surface-container-highest': '#36333D',
+        'dark-on-surface': '#E6E0ED',
+        'dark-surface-variant': '#484550',
+        'dark-on-surface-variant': '#CAC4D2',
+        'dark-outline': '#938F9B',
+        'dark-outline-variant': '#484550',
+        'dark-inverse-surface': '#E6E0ED',
+        'dark-inverse-on-surface': '#312F39',
+        'dark-inverse-primary': '#63539D',
+        'dark-success': '#79DB8D',
+        'dark-on-success': '#003916',
+        'dark-success-container': '#005323',
+        'dark-on-success-container': '#95F8A7',
+        'dark-warning': '#FFB68E',
+        'dark-on-warning': '#532200',
+        'dark-warning-container': '#763300',
+        'dark-on-warning-container': '#FFDBCA',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '6px',
+        'md': '6px',
+        'lg': '8px',
+        'xl': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body min-h-screen antialiased">
+  <div class="min-h-screen max-w-md mx-auto flex flex-col pb-20">
+    <!-- Shared Mobile Top Header -->
+    <header class="sticky top-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-gutter-md h-14 flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="w-7 h-7 rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center">
+          <span class="material-symbols-outlined text-[18px]">currency_rupee</span>
+        </span>
+        <span data-design-text-token="title-md" class="font-headline text-title-md text-light-on-surface dark:text-dark-on-surface">Ledger &amp; Budgets</span>
+      </div>
+      <button id="tbm-theme-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle theme" class="inline-flex items-center justify-center w-8 h-8 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface">
+        <span id="tbm-theme-icon" class="material-symbols-outlined text-[18px]">dark_mode</span>
+      </button>
+    </header>
+
+    <main class="flex-1 px-gutter-md py-gutter-md flex flex-col gap-gutter-md">
+      <!-- Quick Manual Log -->
+      <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+        <h1 data-design-text-token="title-md" class="font-title text-title-md">Quick Manual Entry</h1>
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <input type="number" placeholder="₹ Amount" class="w-full px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-mono text-mono-md">
+          <select aria-label="Category" class="w-full px-gutter-sm py-gutter-xs rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant font-body text-body-md">
+            <option>Food &amp; Dining</option>
+            <option>Commute</option>
+            <option>Shopping</option>
+          </select>
+        </div>
+        <button type="button" class="w-full py-gutter-sm rounded-sm bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-label-lg">
+          <span data-design-text-token="label-lg">Save Transaction</span>
+        </button>
+      </article>
+
+      <!-- Budget Utilization -->
+      <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+        <h2 data-design-text-token="title-md" class="font-title text-title-md">December Budgets</h2>
+        <div class="flex flex-col gap-gutter-sm">
+          <div>
+            <div class="flex justify-between text-label-sm mb-gutter-xs">
+              <span>Food &amp; Dining</span>
+              <span class="font-mono tabular-nums">₹6,560 / ₹8,000</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+              <div class="h-full bg-light-warning dark:bg-dark-warning rounded-full" style="width: 82%"></div>
+            </div>
+          </div>
+          <div>
+            <div class="flex justify-between text-label-sm mb-gutter-xs">
+              <span>Commute &amp; Metro</span>
+              <span class="font-mono tabular-nums">₹2,100 / ₹4,000</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high overflow-hidden">
+              <div class="h-full bg-light-primary dark:bg-dark-primary rounded-full" style="width: 53%"></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Filtered Ledger -->
+      <section class="flex flex-col gap-gutter-sm">
+        <h2 data-design-text-token="title-md" class="font-title text-title-md">Transactions</h2>
+        <div class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+          <div class="p-gutter-md flex items-center justify-between">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md">Chai Point · Lunch</p>
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Food &amp; Dining · 23 Dec</p>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">-₹250</span>
+          </div>
+          <div class="p-gutter-md flex items-center justify-between">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md">Swiggy · Dinner Order</p>
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Food &amp; Dining · 22 Dec</p>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">-₹420</span>
+          </div>
+          <div class="p-gutter-md flex items-center justify-between">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md">Freelance UI Consultation</p>
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-success dark:text-dark-success">Income · 19 Dec</p>
+            </div>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-light-success dark:text-dark-success tabular-nums">+₹15,000</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Fixed Mobile Bottom Navigation -->
+    <nav aria-label="Mobile Navigation" class="fixed bottom-0 inset-x-0 z-30 max-w-md mx-auto bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-t border-light-outline-variant dark:border-dark-outline-variant h-16 grid grid-cols-4">
+      <a href="../dashboard-mobile/DashboardMobile.html" class="flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-outlined text-[20px]">home</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+      </a>
+      <a href="#" aria-current="page" class="flex flex-col items-center justify-center gap-gutter-xs text-light-primary dark:text-dark-primary">
+        <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;">receipt_long</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Ledger</span>
+      </a>
+      <a href="#" class="flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-outlined text-[20px]">pie_chart</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">Budgets</span>
+      </a>
+      <a href="../ai-assistant-desktop/AiAssistantDesktop.html" class="flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
+        <span class="material-symbols-outlined text-[20px]">auto_awesome</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">AI</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const html = document.documentElement;
+      const btn = document.getElementById('tbm-theme-btn');
+      const icon = document.getElementById('tbm-theme-icon');
+      btn.addEventListener('click', function () {
+        const isDark = html.classList.toggle('dark');
+        icon.textContent = isDark ? 'light_mode' : 'dark_mode';
+      });
+    })();
+  </script>
+
+
+</body></html>
