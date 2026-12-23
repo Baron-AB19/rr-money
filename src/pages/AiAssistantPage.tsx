@@ -52,7 +52,11 @@ export function AiAssistantPage() {
     try {
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'RupeesRoute',
+        },
+        credentials: 'include',
         body: JSON.stringify({
           message: trimmed,
           ledgerSummary: ledgerSummaryForAI(),

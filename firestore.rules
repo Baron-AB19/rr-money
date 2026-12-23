@@ -24,8 +24,11 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Owner isolation is strictly enforced via cryptographic UID (isOwner / ownerId == request.auth.uid).
+    // Allow signed-in email/password users to write to their own workspace immediately;
+    // tighten back to `request.auth.token.email_verified == true` if you enforce email verification.
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn();
     }
 
     function isOwner(userId) {

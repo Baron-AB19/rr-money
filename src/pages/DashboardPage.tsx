@@ -72,7 +72,11 @@ export function DashboardPage() {
     try {
       const res = await fetch('/api/ai/parse-transaction', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'RupeesRoute',
+        },
+        credentials: 'include',
         body: JSON.stringify({ text: trimmed, today: todayIso, pocketMode: mode === 'student' }),
       });
       const data = await res.json();

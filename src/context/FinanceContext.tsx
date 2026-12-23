@@ -1,20 +1,6 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import { onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatINR, getInitials } from '../lib/format';
+import { apiFetch } from '../lib/api';
+import { formatINR } from '../lib/format';
 import type {
   BudgetLimit,
   CategoryName,
@@ -36,15 +22,24 @@ function getCurrentMonthIso(): string {
   return getTodayIso().slice(0, 7);
 }
 
-function makeBudgetDocId(mode: TrackingMode, category: CategoryName): string {
-  return `${mode}_${category.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-}
-
-function makeSafeId(prefix: string): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-}
-
 const DEFAULT_THEME_KEY = 'rr_theme';
+
+interface ApiUser {
+  id: string;
+  name: string;
+  email: string;
+  initials: string;
+  defaultMode: TrackingMode;
+  streakDays: number;
+}
+
+interface WorkspaceResponse {
+  user: ApiUser;
+  transactions: Transaction[];
+  budgets: BudgetLimit[];
+  goals: SavingsGoal[];
+  recurringBills: RecurringBill[];
+}
 
 interface FinanceContextValue {
   route: RouteId;
@@ -60,7 +55,13 @@ interface FinanceContextValue {
   dataLoading: boolean;
   isNewUser: boolean;
   user: UserProfile | null;
-  signInWithGoogle: () => Promise<{ ok: boolean; error?: string }>;
+  signInWithEmail: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  registerWithEmail: (
+    name: string,
+    email: string,
+    password: string,
+    defaultMode: TrackingMode
+  ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
   toastError: string | null;
   clearToastError: () => void;
@@ -75,7 +76,7 @@ interface FinanceContextValue {
   goals: SavingsGoal[];
   recurringBills: RecurringBill[];
 
-  // Derived metrics (always 0 for new users!)
+  // Derived metrics (always 0 for new users)
   netBalance: number;
   monthIncome: number;
   monthExpenses: number;
@@ -88,7 +89,7 @@ interface FinanceContextValue {
   streakDays: number;
   incrementStreak: () => Promise<void>;
 
-  // Cloud-persisted mutations
+  // Persisted mutations
   addTransaction: (tx: Omit<Transaction, 'id' | 'mode'>) => Promise<Transaction | null>;
   deleteTransaction: (id: string) => Promise<void>;
   updateBudgetLimit: (category: CategoryName, limitAmount: number) => Promise<void>;
@@ -136,7 +137,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [dataLoading, setDataLoading] = useState(false);
   const [isNewUser, setIsNewUser] = useState(false);
-  const [uid, setUid] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [mode, setModeState] = useState<TrackingMode>('pro');
   const [streakDays, setStreakDays] = useState<number>(0);
@@ -164,232 +164,160 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const clearToastError = useCallback(() => setToastError(null), []);
 
-  const reportError = useCallback((err: unknown, op: OperationType, path: string) => {
-    try {
-      handleFirestoreError(err, op, path);
-    } catch (wrapped) {
-      const msg = err instanceof Error ? err.message : 'Unable to sync with cloud database.';
-      if (msg.toLowerCase().includes('quota')) {
-        setToastError('Daily Firestore quota reached. Changes could not be saved right now.');
-      } else {
-        setToastError(msg);
-      }
-      console.error(wrapped);
-    }
+  const resetClientWorkspace = useCallback(() => {
+    setUser(null);
+    setIsNewUser(false);
+    setAllTransactions([]);
+    setAllBudgets([]);
+    setAllGoals([]);
+    setAllRecurring([]);
+    setStreakDays(0);
+    setModeState('pro');
+    setChatMessages(makeWelcomeChat('there'));
   }, []);
 
-  // Load user profile & collections cleanly on auth change
-  const loadUserWorkspace = useCallback(
-    async (firebaseUid: string, displayName: string, email: string) => {
+  const applyWorkspace = useCallback((payload: WorkspaceResponse, markNew = false) => {
+    const u = payload.user;
+    setUser({
+      name: u.name,
+      email: u.email,
+      initials: u.initials,
+      defaultMode: u.defaultMode === 'student' ? 'student' : 'pro',
+      signedIn: true,
+    });
+    setModeState(u.defaultMode === 'student' ? 'student' : 'pro');
+    setStreakDays(typeof u.streakDays === 'number' ? u.streakDays : 0);
+    setAllTransactions(Array.isArray(payload.transactions) ? payload.transactions : []);
+    setAllBudgets(Array.isArray(payload.budgets) ? payload.budgets : []);
+    setAllGoals(Array.isArray(payload.goals) ? payload.goals : []);
+    setAllRecurring(Array.isArray(payload.recurringBills) ? payload.recurringBills : []);
+    setIsNewUser(markNew);
+    setChatMessages(makeWelcomeChat(u.name));
+  }, []);
+
+  const loadWorkspace = useCallback(
+    async (markNew = false) => {
       setDataLoading(true);
       setToastError(null);
-      const userPath = `users/${firebaseUid}`;
-      try {
-        const userRef = doc(db, 'users', firebaseUid);
-        const snap = await getDoc(userRef);
-
-        let profileName = displayName || email.split('@')[0] || 'User';
-        let profileMode: TrackingMode = 'pro';
-        let profileStreak = 0;
-
-        if (!snap.exists()) {
-          // Brand new user: initialize clean empty profile in Firestore
-          setIsNewUser(true);
-          const cleanName = profileName.slice(0, 100);
-          const cleanEmail = email.slice(0, 150);
-          const initials = getInitials(cleanName);
-          await setDoc(userRef, {
-            uid: firebaseUid,
-            name: cleanName,
-            email: cleanEmail,
-            initials,
-            defaultMode: 'pro',
-            streakDays: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          setUser({
-            name: cleanName,
-            email: cleanEmail,
-            initials,
-            defaultMode: 'pro',
-            signedIn: true,
-          });
-          setModeState('pro');
-          setStreakDays(0);
-          setAllTransactions([]);
-          setAllBudgets([]);
-          setAllGoals([]);
-          setAllRecurring([]);
-          setChatMessages(makeWelcomeChat(cleanName));
-          setDataLoading(false);
-          return;
+      const res = await apiFetch<WorkspaceResponse>('/api/data');
+      setDataLoading(false);
+      if (!res.ok) {
+        if (res.status === 401) {
+          resetClientWorkspace();
+          setRoute('auth');
+          return false;
         }
-
-        // Returning user: load their existing saved profile & data
-        setIsNewUser(false);
-        const data = snap.data();
-        profileName = typeof data.name === 'string' && data.name ? data.name : profileName;
-        profileMode = data.defaultMode === 'student' ? 'student' : 'pro';
-        profileStreak = typeof data.streakDays === 'number' ? data.streakDays : 0;
-
-        setUser({
-          name: profileName,
-          email: typeof data.email === 'string' ? data.email : email,
-          initials: typeof data.initials === 'string' ? data.initials : getInitials(profileName),
-          defaultMode: profileMode,
-          signedIn: true,
-        });
-        setModeState(profileMode);
-        setStreakDays(profileStreak);
-        setChatMessages(makeWelcomeChat(profileName));
-
-        const txPath = `${userPath}/transactions`;
-        const bPath = `${userPath}/budgets`;
-        const gPath = `${userPath}/goals`;
-        const rPath = `${userPath}/recurring`;
-
-        const [txSnap, bSnap, gSnap, rSnap] = await Promise.all([
-          getDocs(query(collection(db, txPath), where('ownerId', '==', firebaseUid), limit(250))),
-          getDocs(query(collection(db, bPath), where('ownerId', '==', firebaseUid), limit(50))),
-          getDocs(query(collection(db, gPath), where('ownerId', '==', firebaseUid), limit(50))),
-          getDocs(query(collection(db, rPath), where('ownerId', '==', firebaseUid), limit(50))),
-        ]);
-
-        setAllTransactions(
-          txSnap.docs.map((d) => {
-            const v = d.data();
-            return {
-              id: d.id,
-              merchant: String(v.merchant ?? ''),
-              category: v.category as CategoryName,
-              type: v.type === 'income' ? 'income' : 'expense',
-              amount: Number(v.amount ?? 0),
-              date: String(v.date ?? todayIso),
-              mode: v.mode === 'student' ? 'student' : 'pro',
-              note: typeof v.note === 'string' ? v.note : undefined,
-            };
-          })
-        );
-
-        setAllBudgets(
-          bSnap.docs.map((d) => {
-            const v = d.data();
-            return {
-              category: v.category as CategoryName,
-              limit: Number(v.limit ?? 0),
-              mode: v.mode === 'student' ? 'student' : 'pro',
-            };
-          })
-        );
-
-        setAllGoals(
-          gSnap.docs.map((d) => {
-            const v = d.data();
-            return {
-              id: d.id,
-              title: String(v.title ?? ''),
-              saved: Number(v.saved ?? 0),
-              target: Number(v.target ?? 1),
-              deadline: String(v.deadline ?? todayIso),
-              mode: v.mode === 'student' ? 'student' : 'pro',
-            };
-          })
-        );
-
-        setAllRecurring(
-          rSnap.docs.map((d) => {
-            const v = d.data();
-            return {
-              id: d.id,
-              name: String(v.name ?? ''),
-              amount: Number(v.amount ?? 0),
-              dueDay: Number(v.dueDay ?? 1),
-              nextDueDate: String(v.nextDueDate ?? todayIso),
-              cycle: v.cycle === 'Quarterly' || v.cycle === 'Yearly' ? v.cycle : 'Monthly',
-              category: v.category as CategoryName,
-              reminder: Boolean(v.reminder),
-              status: v.status === 'paused' ? 'paused' : 'active',
-              mode: v.mode === 'student' ? 'student' : 'pro',
-            };
-          })
-        );
-      } catch (err) {
-        reportError(err, OperationType.GET, userPath);
-      } finally {
-        setDataLoading(false);
+        setToastError(res.error || 'Could not load your saved data.');
+        return false;
       }
+      applyWorkspace(res.data, markNew);
+      return true;
     },
-    [reportError, todayIso]
+    [applyWorkspace, resetClientWorkspace]
   );
 
+  // Check active server session on startup
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      if (!fbUser) {
-        setUid(null);
-        setUser(null);
-        setIsNewUser(false);
-        setAllTransactions([]);
-        setAllBudgets([]);
-        setAllGoals([]);
-        setAllRecurring([]);
-        setStreakDays(0);
+    let active = true;
+    void (async () => {
+      const res = await apiFetch<WorkspaceResponse>('/api/data');
+      if (!active) return;
+      if (res.ok && res.data?.user) {
+        applyWorkspace(res.data, false);
+        setRoute((prev) => (prev === 'auth' ? 'dashboard' : prev));
+      } else {
+        resetClientWorkspace();
         setRoute('auth');
-        setAuthReady(true);
-        return;
       }
-      setUid(fbUser.uid);
-      setRoute((prev) => (prev === 'auth' ? 'dashboard' : prev));
       setAuthReady(true);
-      void loadUserWorkspace(
-        fbUser.uid,
-        fbUser.displayName || 'Rupees Route User',
-        fbUser.email || ''
-      );
-    });
-    return unsubscribe;
-  }, [loadUserWorkspace]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [applyWorkspace, resetClientWorkspace]);
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
 
   const setMode = useCallback(
     (nextMode: TrackingMode) => {
       setModeState(nextMode);
-      if (!uid) return;
-      const userPath = `users/${uid}`;
-      void updateDoc(doc(db, 'users', uid), {
-        defaultMode: nextMode,
-        updatedAt: serverTimestamp(),
-      }).catch((err) => reportError(err, OperationType.UPDATE, userPath));
+      if (!user) return;
+      void apiFetch('/api/user', {
+        method: 'PATCH',
+        body: JSON.stringify({ defaultMode: nextMode }),
+      }).then((res) => {
+        if (!res.ok && res.error) setToastError(res.error);
+      });
     },
-    [uid, reportError]
+    [user]
   );
 
   const toggleMode = useCallback(() => {
     setMode(mode === 'pro' ? 'student' : 'pro');
   }, [mode, setMode]);
 
-  const signInWithGoogle = async (): Promise<{ ok: boolean; error?: string }> => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-      setRoute('dashboard');
-      return { ok: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      if (msg.includes('popup-closed-by-user')) {
-        return { ok: false, error: 'Sign-in window was closed before completing.' };
-      }
-      return { ok: false, error: msg };
+  const signInWithEmail = async (
+    email: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      return { ok: false, error: 'Please enter both your email address and password.' };
     }
+    const res = await apiFetch<{ user: ApiUser; isNewUser?: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: cleanEmail, password }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Incorrect email or password.' };
+    }
+    await loadWorkspace(false);
+    setRoute('dashboard');
+    return { ok: true };
+  };
+
+  const registerWithEmail = async (
+    name: string,
+    email: string,
+    password: string,
+    defaultMode: TrackingMode
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+    if (!cleanName) {
+      return { ok: false, error: 'Please enter your full name.' };
+    }
+    if (!cleanEmail) {
+      return { ok: false, error: 'Please enter a valid email address.' };
+    }
+    if (password.length < 8) {
+      return { ok: false, error: 'Password must be at least 8 characters long.' };
+    }
+    const res = await apiFetch<{ user: ApiUser; isNewUser?: boolean }>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name: cleanName, email: cleanEmail, password, defaultMode }),
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Unable to create account.' };
+    }
+    applyWorkspace(
+      {
+        user: res.data.user,
+        transactions: [],
+        budgets: [],
+        goals: [],
+        recurringBills: [],
+      },
+      true
+    );
+    setRoute('dashboard');
+    return { ok: true };
   };
 
   const signOut = async () => {
-    try {
-      await firebaseSignOut(auth);
-      setRoute('auth');
-    } catch (err) {
-      setToastError(err instanceof Error ? err.message : 'Could not sign out.');
-    }
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    resetClientWorkspace();
+    setRoute('auth');
   };
 
   const transactions = useMemo(
@@ -490,247 +418,154 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [currentMonthTransactions]);
 
   const addTransaction = async (tx: Omit<Transaction, 'id' | 'mode'>): Promise<Transaction | null> => {
-    if (!uid) return null;
-    const cleanMerchant = tx.merchant.trim().slice(0, 100);
-    const cleanAmount = Math.min(100000000, Math.max(0.01, Number(tx.amount)));
-    if (!cleanMerchant || !Number.isFinite(cleanAmount)) return null;
-
-    const id = makeSafeId('tx');
-    const path = `users/${uid}/transactions`;
-    const payload: Record<string, unknown> = {
-      ownerId: uid,
-      merchant: cleanMerchant,
-      category: tx.category,
-      type: tx.type,
-      amount: cleanAmount,
-      date: tx.date,
-      mode,
-      createdAt: serverTimestamp(),
-    };
-    if (tx.note && tx.note.trim()) {
-      payload.note = tx.note.trim().slice(0, 200);
-    }
-
-    try {
-      await setDoc(doc(db, path, id), payload);
-      const created: Transaction = {
-        id,
-        merchant: cleanMerchant,
-        category: tx.category,
-        type: tx.type,
-        amount: cleanAmount,
-        date: tx.date,
-        mode,
-        note: typeof payload.note === 'string' ? payload.note : undefined,
-      };
-      setAllTransactions((prev) => [created, ...prev]);
-      setIsNewUser(false);
-      return created;
-    } catch (err) {
-      reportError(err, OperationType.CREATE, `${path}/${id}`);
+    if (!user) return null;
+    const res = await apiFetch<{ transaction: Transaction }>('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({ ...tx, mode }),
+    });
+    if (!res.ok || !res.data?.transaction) {
+      setToastError(res.error || 'Could not save transaction.');
       return null;
     }
+    const created = res.data.transaction;
+    setAllTransactions((prev) => [created, ...prev]);
+    setIsNewUser(false);
+    return created;
   };
 
   const deleteTransaction = async (id: string) => {
-    if (!uid) return;
-    const path = `users/${uid}/transactions/${id}`;
-    try {
-      await deleteDoc(doc(db, `users/${uid}/transactions`, id));
-      setAllTransactions((prev) => prev.filter((t) => t.id !== id));
-    } catch (err) {
-      reportError(err, OperationType.DELETE, path);
+    if (!user) return;
+    const res = await apiFetch(`/api/transactions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setToastError(res.error || 'Could not delete transaction.');
+      return;
     }
+    setAllTransactions((prev) => prev.filter((t) => t.id !== id));
   };
 
   const updateBudgetLimit = async (category: CategoryName, limitAmount: number) => {
-    if (!uid) return;
-    const safeLimit = Math.min(100000000, Math.max(0, Math.round(limitAmount)));
-    const docId = makeBudgetDocId(mode, category);
-    const path = `users/${uid}/budgets/${docId}`;
-    const existingBudget = allBudgets.find((b) => b.mode === mode && b.category === category);
-
-    try {
-      if (existingBudget) {
-        await updateDoc(doc(db, `users/${uid}/budgets`, docId), {
-          limit: safeLimit,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(doc(db, `users/${uid}/budgets`, docId), {
-          ownerId: uid,
-          category,
-          limit: safeLimit,
-          mode,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      setAllBudgets((prev) => {
-        const idx = prev.findIndex((b) => b.mode === mode && b.category === category);
-        if (idx === -1) return [...prev, { category, limit: safeLimit, mode }];
-        return prev.map((b, i) => (i === idx ? { ...b, limit: safeLimit } : b));
-      });
-    } catch (err) {
-      reportError(err, existingBudget ? OperationType.UPDATE : OperationType.CREATE, path);
+    if (!user) return;
+    const res = await apiFetch<{ budget: BudgetLimit }>('/api/budgets', {
+      method: 'PUT',
+      body: JSON.stringify({ category, limit: limitAmount, mode }),
+    });
+    if (!res.ok || !res.data?.budget) {
+      setToastError(res.error || 'Could not save budget.');
+      return;
     }
+    const saved = res.data.budget;
+    setAllBudgets((prev) => {
+      const idx = prev.findIndex((b) => b.mode === saved.mode && b.category === saved.category);
+      if (idx === -1) return [...prev, saved];
+      return prev.map((b, i) => (i === idx ? saved : b));
+    });
   };
 
   const addGoal = async (goal: Omit<SavingsGoal, 'id' | 'mode'>) => {
-    if (!uid) return;
-    const cleanTitle = goal.title.trim().slice(0, 80);
-    const target = Math.min(100000000, Math.max(1, Number(goal.target)));
-    const saved = Math.min(target, Math.max(0, Number(goal.saved) || 0));
-    if (!cleanTitle) return;
-
-    const id = makeSafeId('goal');
-    const path = `users/${uid}/goals/${id}`;
-    try {
-      await setDoc(doc(db, `users/${uid}/goals`, id), {
-        ownerId: uid,
-        title: cleanTitle,
-        saved,
-        target,
-        deadline: goal.deadline,
-        mode,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setAllGoals((prev) => [...prev, { id, title: cleanTitle, saved, target, deadline: goal.deadline, mode }]);
-    } catch (err) {
-      reportError(err, OperationType.CREATE, path);
+    if (!user) return;
+    const res = await apiFetch<{ goal: SavingsGoal }>('/api/goals', {
+      method: 'POST',
+      body: JSON.stringify({ ...goal, mode }),
+    });
+    if (!res.ok || !res.data?.goal) {
+      setToastError(res.error || 'Could not create goal.');
+      return;
     }
+    setAllGoals((prev) => [...prev, res.data.goal]);
   };
 
   const contributeGoal = async (id: string, amount: number) => {
-    if (!uid) return;
+    if (!user) return;
     const existingGoal = allGoals.find((g) => g.id === id);
     if (!existingGoal) return;
     const nextSaved = Math.min(existingGoal.target, existingGoal.saved + Math.max(0, Math.round(amount)));
-    const path = `users/${uid}/goals/${id}`;
-    try {
-      await updateDoc(doc(db, `users/${uid}/goals`, id), {
-        saved: nextSaved,
-        updatedAt: serverTimestamp(),
-      });
-      setAllGoals((prev) => prev.map((g) => (g.id === id ? { ...g, saved: nextSaved } : g)));
-    } catch (err) {
-      reportError(err, OperationType.UPDATE, path);
+    const res = await apiFetch<{ goal: SavingsGoal }>(`/api/goals/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ saved: nextSaved }),
+    });
+    if (!res.ok || !res.data?.goal) {
+      setToastError(res.error || 'Could not update goal.');
+      return;
     }
+    setAllGoals((prev) => prev.map((g) => (g.id === id ? res.data.goal : g)));
   };
 
   const deleteGoal = async (id: string) => {
-    if (!uid) return;
-    const path = `users/${uid}/goals/${id}`;
-    try {
-      await deleteDoc(doc(db, `users/${uid}/goals`, id));
-      setAllGoals((prev) => prev.filter((g) => g.id !== id));
-    } catch (err) {
-      reportError(err, OperationType.DELETE, path);
+    if (!user) return;
+    const res = await apiFetch(`/api/goals/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setToastError(res.error || 'Could not delete goal.');
+      return;
     }
+    setAllGoals((prev) => prev.filter((g) => g.id !== id));
   };
 
   const addRecurringBill = async (bill: Omit<RecurringBill, 'id' | 'mode'>) => {
-    if (!uid) return;
-    const cleanName = bill.name.trim().slice(0, 80);
-    const amount = Math.min(100000000, Math.max(1, Number(bill.amount)));
-    const dueDay = Math.min(31, Math.max(1, Math.round(Number(bill.dueDay) || 1)));
-    if (!cleanName) return;
-
-    const id = makeSafeId('rec');
-    const path = `users/${uid}/recurring/${id}`;
-    try {
-      await setDoc(doc(db, `users/${uid}/recurring`, id), {
-        ownerId: uid,
-        name: cleanName,
-        amount,
-        dueDay,
-        nextDueDate: bill.nextDueDate,
-        cycle: bill.cycle,
-        category: bill.category,
-        reminder: Boolean(bill.reminder),
-        status: bill.status,
-        mode,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      setAllRecurring((prev) => [
-        ...prev,
-        {
-          id,
-          name: cleanName,
-          amount,
-          dueDay,
-          nextDueDate: bill.nextDueDate,
-          cycle: bill.cycle,
-          category: bill.category,
-          reminder: Boolean(bill.reminder),
-          status: bill.status,
-          mode,
-        },
-      ]);
-    } catch (err) {
-      reportError(err, OperationType.CREATE, path);
+    if (!user) return;
+    const res = await apiFetch<{ bill: RecurringBill }>('/api/recurring', {
+      method: 'POST',
+      body: JSON.stringify({ ...bill, mode }),
+    });
+    if (!res.ok || !res.data?.bill) {
+      setToastError(res.error || 'Could not save recurring bill.');
+      return;
     }
+    setAllRecurring((prev) => [...prev, res.data.bill]);
   };
 
   const toggleRecurringStatus = async (id: string) => {
-    if (!uid) return;
+    if (!user) return;
     const target = allRecurring.find((r) => r.id === id);
     if (!target) return;
     const nextStatus = target.status === 'active' ? 'paused' : 'active';
-    const path = `users/${uid}/recurring/${id}`;
-    try {
-      await updateDoc(doc(db, `users/${uid}/recurring`, id), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-      });
-      setAllRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, status: nextStatus } : r)));
-    } catch (err) {
-      reportError(err, OperationType.UPDATE, path);
+    const res = await apiFetch<{ bill: RecurringBill }>(`/api/recurring/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    if (!res.ok || !res.data?.bill) {
+      setToastError(res.error || 'Could not update bill status.');
+      return;
     }
+    setAllRecurring((prev) => prev.map((r) => (r.id === id ? res.data.bill : r)));
   };
 
   const toggleRecurringReminder = async (id: string) => {
-    if (!uid) return;
+    if (!user) return;
     const target = allRecurring.find((r) => r.id === id);
     if (!target) return;
-    const nextReminder = !target.reminder;
-    const path = `users/${uid}/recurring/${id}`;
-    try {
-      await updateDoc(doc(db, `users/${uid}/recurring`, id), {
-        reminder: nextReminder,
-        updatedAt: serverTimestamp(),
-      });
-      setAllRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, reminder: nextReminder } : r)));
-    } catch (err) {
-      reportError(err, OperationType.UPDATE, path);
+    const res = await apiFetch<{ bill: RecurringBill }>(`/api/recurring/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ reminder: !target.reminder }),
+    });
+    if (!res.ok || !res.data?.bill) {
+      setToastError(res.error || 'Could not update bill reminder.');
+      return;
     }
+    setAllRecurring((prev) => prev.map((r) => (r.id === id ? res.data.bill : r)));
   };
 
   const deleteRecurringBill = async (id: string) => {
-    if (!uid) return;
-    const path = `users/${uid}/recurring/${id}`;
-    try {
-      await deleteDoc(doc(db, `users/${uid}/recurring`, id));
-      setAllRecurring((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      reportError(err, OperationType.DELETE, path);
+    if (!user) return;
+    const res = await apiFetch(`/api/recurring/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setToastError(res.error || 'Could not remove recurring bill.');
+      return;
     }
+    setAllRecurring((prev) => prev.filter((r) => r.id !== id));
   };
 
   const incrementStreak = async () => {
-    if (!uid) return;
+    if (!user) return;
     const next = Math.min(3650, streakDays + 1);
-    const path = `users/${uid}`;
-    try {
-      await updateDoc(doc(db, 'users', uid), {
-        streakDays: next,
-        updatedAt: serverTimestamp(),
-      });
-      setStreakDays(next);
-    } catch (err) {
-      reportError(err, OperationType.UPDATE, path);
+    const res = await apiFetch<{ user: ApiUser }>('/api/user', {
+      method: 'PATCH',
+      body: JSON.stringify({ streakDays: next }),
+    });
+    if (!res.ok) {
+      setToastError(res.error || 'Could not update streak.');
+      return;
     }
+    setStreakDays(next);
   };
 
   const ledgerSummaryForAI = () => ({
@@ -780,7 +615,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     dataLoading,
     isNewUser,
     user,
-    signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
     signOut,
     toastError,
     clearToastError,
