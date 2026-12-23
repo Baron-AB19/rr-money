@@ -3,6 +3,7 @@ import { Icon } from '../components/Icon';
 import { useFinance } from '../context/FinanceContext';
 import { apiFetch } from '../lib/api';
 import { formatINR, formatShortDate } from '../lib/format';
+import { answerFromLocalLedger } from '../lib/localAdvisor';
 import type { ChatMessage, SuggestedTransaction } from '../types/finance';
 
 const QUICK_PROMPTS = [
@@ -50,6 +51,7 @@ export function AiAssistantPage() {
     setLoading(true);
     setTimeout(() => threadEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60);
 
+    const ledgerContext = ledgerSummaryForAI();
     const res = await apiFetch<{
       reply?: string;
       metrics?: ChatMessage['metrics'];
@@ -58,20 +60,33 @@ export function AiAssistantPage() {
       method: 'POST',
       body: JSON.stringify({
         message: trimmed,
-        ledgerSummary: ledgerSummaryForAI(),
+        ledgerSummary: ledgerContext,
         history,
       }),
     });
 
     if (!res.ok) {
-      const errMsg: ChatMessage = {
-        id: `e-${Date.now()}`,
-        role: 'assistant',
-        text: res.error || 'Unable to reach AI Financial Companion.',
-        timestamp: new Date().toISOString(),
-        error: true,
-      };
-      setChatMessages((prev) => [...prev, errMsg]);
+      if (res.apiUnavailable || res.status === 401 || res.status === 503) {
+        const local = answerFromLocalLedger(trimmed, ledgerContext);
+        const localMsg: ChatMessage = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: local.reply,
+          timestamp: new Date().toISOString(),
+          metrics: local.metrics.slice(0, 2),
+          suggestedTransaction: local.suggestedTransaction,
+        };
+        setChatMessages((prev) => [...prev, localMsg]);
+      } else {
+        const errMsg: ChatMessage = {
+          id: `e-${Date.now()}`,
+          role: 'assistant',
+          text: res.error || 'Unable to reach AI Financial Companion.',
+          timestamp: new Date().toISOString(),
+          error: true,
+        };
+        setChatMessages((prev) => [...prev, errMsg]);
+      }
     } else {
       const aiMsg: ChatMessage = {
         id: `a-${Date.now()}`,

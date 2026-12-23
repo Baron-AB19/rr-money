@@ -76,6 +76,15 @@ export function DashboardPage() {
     });
     setParsing(false);
     if (!res.ok) {
+      if (res.apiUnavailable || res.status === 401 || res.status === 503) {
+        const localParsed = previewNaturalLanguageEntry(trimmed, todayIso);
+        setAiParsed(localParsed);
+        setNlStatus({
+          text: localParsed.amount > 0 ? 'Parsed from text · Review & approve' : 'Add a ₹ amount to save',
+          tone: localParsed.amount > 0 ? 'success' : 'error',
+        });
+        return;
+      }
       setNlStatus({
         text: res.error || 'Unable to reach AI parser.',
         tone: 'error',
